@@ -24,6 +24,7 @@ from ..models import (
     MarkerObservation,
     MarkerTrack,
     Pose6DOF,
+    RejectedBlob,
     TrackingQuality,
     TrackingResult,
     TrackingState,
@@ -319,7 +320,8 @@ class TrackingEngine:
         cfg = self.config_store.config
         t_start = time.perf_counter()
 
-        candidates = detect_blobs(frame.gray, cfg.detector)
+        rejects: list[RejectedBlob] = []
+        candidates = detect_blobs(frame.gray, cfg.detector, rejects=rejects)
         detect_ms = (time.perf_counter() - t_start) * 1000.0
 
         with self._lock:
@@ -364,6 +366,7 @@ class TrackingEngine:
 
             result = self._make_result(frame, observations, predicted_uv, quality)
             result.candidates = candidates
+            result.rejects = rejects
             result.timing.capture_monotonic_s = frame.monotonic_s
             result.timing.detect_ms = round(detect_ms, 3)
             result.timing.associate_ms = round(associate_ms, 3)

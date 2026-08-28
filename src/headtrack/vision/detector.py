@@ -10,10 +10,17 @@ import cv2
 import numpy as np
 
 from ..config import DetectorConfig
-from ..models import BlobCandidate
+from ..models import BlobCandidate, RejectedBlob
+
+# Cap collected rejects so a pathological scene cannot flood the overlay.
+_MAX_REJECTS = 25
 
 
-def detect_blobs(gray: np.ndarray, cfg: DetectorConfig) -> list[BlobCandidate]:
+def detect_blobs(
+    gray: np.ndarray,
+    cfg: DetectorConfig,
+    rejects: list[RejectedBlob] | None = None,
+) -> list[BlobCandidate]:
     img = gray
     if cfg.blur_ksize and cfg.blur_ksize >= 3:
         k = cfg.blur_ksize | 1  # ensure odd
@@ -29,10 +36,23 @@ def detect_blobs(gray: np.ndarray, cfg: DetectorConfig) -> list[BlobCandidate]:
 
     contours, _ = cv2.findContours(binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
 
+    def _reject(contour, area: float, reason: str) -> None:
+        if rejects is None or len(rejects) >= _MAX_REJECTS:
+            return
+        x, y, w, h = cv2.boundingRect(contour)
+        rejects.append(RejectedBlob(u=x + w / 2.0, v=y + h / 2.0, area_px=float(area), reason=reason))
+
     candidates: list[BlobCandidate] = []
     for contour in contours:
         area = cv2.contourArea(contour)
-        if area < cfg.min_area_px or area > cfg.max_area_px:
+        if area < cfg.min_area_px:
+            # Sub-pixel specks are noise, not tuning information; only
+            # near-misses are worth flagging in the overlay.
+            if area >= 0.5 * cfg.min_area_px:
+                _reject(contour, area, f"area {area:.0f} < min {cfg.min_area_px:.0f}")
+            continue
+        if area > cfg.max_area_px:
+            _reject(contour, area, f"area {area:.0f} > max {cfg.max_area_px:.0f}")
             continue
 
         perimeter = cv2.arcLength(contour, True)
@@ -40,11 +60,13 @@ def detect_blobs(gray: np.ndarray, cfg: DetectorConfig) -> list[BlobCandidate]:
             continue
         circularity = float(4.0 * np.pi * area / (perimeter * perimeter))
         if circularity < cfg.min_circularity:
+            _reject(contour, area, f"circ {circularity:.2f} < {cfg.min_circularity:.2f}")
             continue
 
         x, y, w, h = cv2.boundingRect(contour)
         aspect = max(w, h) / max(min(w, h), 1)
         if aspect > cfg.max_aspect_ratio:
+            _reject(contour, area, f"aspect {aspect:.1f} > {cfg.max_aspect_ratio:.1f}")
             continue
 
         m = cv2.moments(contour)

@@ -22,6 +22,7 @@ _COLOR_CANDIDATE = (0, 200, 255)   # amber
 _COLOR_ASSIGNED = (80, 220, 80)    # green
 _COLOR_PREDICTED = (255, 160, 40)  # blue-ish (BGR)
 _COLOR_RESIDUAL = (60, 60, 230)    # red
+_COLOR_REJECT = (50, 50, 230)      # red
 _COLOR_TEXT = (240, 240, 240)
 
 
@@ -30,7 +31,16 @@ def render_overlay(gray: np.ndarray, result: TrackingResult) -> np.ndarray:
 
     for cand in result.candidates:
         radius = max(int(cand.equiv_diameter_px / 2) + 4, 8)
-        cv2.circle(img, (int(cand.u), int(cand.v)), radius, _COLOR_CANDIDATE, 1, cv2.LINE_AA)
+        cv2.circle(img, (int(cand.u), int(cand.v)), radius, _COLOR_CANDIDATE, 2, cv2.LINE_AA)
+
+    # Blobs that survived the threshold but failed a filter, with the reason:
+    # this makes bad area/circularity settings obvious at a glance.
+    for rej in result.rejects:
+        p = (int(rej.u), int(rej.v))
+        radius = max(int(np.sqrt(4.0 * rej.area_px / np.pi) / 2) + 4, 8)
+        cv2.circle(img, p, radius, _COLOR_REJECT, 2, cv2.LINE_AA)
+        cv2.putText(img, rej.reason, (p[0] + radius + 3, p[1] + 4),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, _COLOR_REJECT, 1, cv2.LINE_AA)
 
     for marker_id, (pu, pv) in result.predicted_uv.items():
         p = (int(pu), int(pv))
@@ -44,7 +54,7 @@ def render_overlay(gray: np.ndarray, result: TrackingResult) -> np.ndarray:
         radius = 10
         if obs.candidate is not None:
             radius = max(int(obs.candidate.equiv_diameter_px / 2) + 4, 10)
-        cv2.circle(img, p, radius, _COLOR_ASSIGNED, 2, cv2.LINE_AA)
+        cv2.circle(img, p, radius, _COLOR_ASSIGNED, 3, cv2.LINE_AA)
         cv2.putText(img, str(marker_id), (p[0] + radius + 2, p[1] + 4),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, _COLOR_ASSIGNED, 2, cv2.LINE_AA)
         predicted = result.predicted_uv.get(marker_id)

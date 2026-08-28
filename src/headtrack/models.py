@@ -45,6 +45,17 @@ class BlobCandidate:
 
 
 @dataclass
+class RejectedBlob:
+    """A contour that passed thresholding but failed a detector filter.
+    Surfaced in the provider overlay so tuning problems are visible."""
+
+    u: float
+    v: float
+    area_px: float
+    reason: str
+
+
+@dataclass
 class MarkerObservation:
     """A blob candidate attributed to a known marker ID."""
 
@@ -116,6 +127,7 @@ class TrackingResult:
     utc_time: str
     state: TrackingState
     candidates: list[BlobCandidate] = field(default_factory=list)
+    rejects: list[RejectedBlob] = field(default_factory=list)
     observations: dict[int, MarkerObservation] = field(default_factory=dict)
     predicted_uv: dict[int, tuple[float, float]] = field(default_factory=dict)
     quality: TrackingQuality = field(default_factory=TrackingQuality)

@@ -51,6 +51,20 @@ def test_shape_filter_rejects_elongated():
     assert abs(candidates[0].u - 100) < 1.0
 
 
+def test_reject_reasons_collected():
+    # huge blob (over max area), near-miss small blob, elongated bar
+    img = render([(500, 200, 40), (100, 100, 2)])
+    cv2.rectangle(img, (300, 300), (390, 312), 250, -1)
+    rejects = []
+    candidates = detect_blobs(img, CFG, rejects=rejects)
+    assert candidates == []
+    reasons = " | ".join(r.reason for r in rejects)
+    assert "> max" in reasons
+    assert any(r.reason.startswith("aspect") or r.reason.startswith("circ") for r in rejects)
+    huge = max(rejects, key=lambda r: r.area_px)
+    assert abs(huge.u - 500) < 3 and abs(huge.v - 200) < 3
+
+
 def test_candidate_features_populated():
     img = render([(200, 200, 10)])
     (c,) = detect_blobs(img, CFG)
