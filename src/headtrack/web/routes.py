@@ -1,0 +1,211 @@
+"""HTTP API routes (spec §22). Measurement logic lives in the engine/service
+classes; handlers only translate between HTTP and engine calls."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from ..camera.diagnostics import measure_capture
+from ..config import ConfigStore
+from ..tracking.engine import TrackingEngine
+
+
+class AssignRequest(BaseModel):
+    marker_id: int
+    u: float
+    v: float
+
+
+class CameraControlsRequest(BaseModel):
+    exposure_us: int | None = None
+    analogue_gain: float | None = None
+
+
+def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIRouter:
+    router = APIRouter()
+
+    # -- status / config -----------------------------------------------------
+
+    @router.get("/api/status")
+    def get_status() -> dict:
+        return engine.status()
+
+    @router.get("/api/config")
+    def get_config() -> dict:
+        return config_store.config.model_dump(exclude={"source_path"})
+
+    @router.put("/api/config")
+    async def put_config(request: Request) -> dict:
+        try:
+            partial = await request.json()
+        except json.JSONDecodeError as e:
+            raise HTTPException(400, f"malformed JSON: {e}") from e
+        if not isinstance(partial, dict):
+            raise HTTPException(400, "config update must be a JSON object")
+        try:
+            cfg = config_store.update(partial)
+        except (ValueError, TypeError) as e:
+            raise HTTPException(400, str(e)) from e
+        engine.config_changed(list(partial.keys()))
+        return cfg.model_dump(exclude={"source_path"})
+
+    # -- camera ---------------------------------------------------------------
+
+    @router.get("/api/camera/status")
+    def camera_status() -> dict:
+        return {"camera": engine.source.get_status(), "controls": engine.controls.snapshot()}
+
+    @router.put("/api/camera/controls")
+    def camera_controls(body: CameraControlsRequest) -> dict:
+        try:
+            return engine.set_camera_controls(body.exposure_us, body.analogue_gain)
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    # -- markers ----------------------------------------------------------------
+
+    @router.get("/api/markers")
+    def get_markers() -> dict:
+        status = engine.status()
+        _, result = engine.latest()
+        return {
+            "headgear": status["headgear"],
+            "assignments": status["assignments"],
+            "candidates": [
+                {
+                    "u": round(c.u, 2),
+                    "v": round(c.v, 2),
+                    "area_px": c.area_px,
+                    "equiv_diameter_px": round(c.equiv_diameter_px, 2),
+                    "circularity": round(c.circularity, 3),
+                }
+                for c in result.candidates
+            ],
+            "observations": {
+                str(m): {"u": round(o.u, 2), "v": round(o.v, 2)} for m, o in result.observations.items()
+            },
+        }
+
+    @router.post("/api/markers/assign")
+    def assign_marker(body: AssignRequest) -> dict:
+        try:
+            return engine.assign_marker(body.marker_id, body.u, body.v)
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @router.post("/api/markers/clear")
+    def clear_markers() -> dict:
+        try:
+            engine.clear_assignments()
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"ok": True}
+
+    # -- tracking session -----------------------------------------------------
+
+    @router.post("/api/tracking/prepare")
+    def tracking_prepare() -> dict:
+        engine.prepare()
+        return {"state": engine.status()["state"]}
+
+    @router.post("/api/tracking/start")
+    def tracking_start() -> dict:
+        try:
+            session_id = engine.start_tracking()
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"session_id": session_id, "state": engine.status()["state"]}
+
+    @router.post("/api/tracking/stop")
+    def tracking_stop() -> dict:
+        try:
+            engine.stop_tracking()
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"state": engine.status()["state"]}
+
+    @router.post("/api/tracking/rezero")
+    def tracking_rezero() -> dict:
+        try:
+            engine.rezero()
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"state": engine.status()["state"]}
+
+    @router.post("/api/tracking/reset")
+    def tracking_reset() -> dict:
+        engine.reset()
+        return {"state": engine.status()["state"]}
+
+    # -- sessions ---------------------------------------------------------------
+
+    def _sessions_dir() -> Path:
+        return Path(config_store.config.logging.directory)
+
+    @router.get("/api/sessions")
+    def list_sessions() -> list[dict]:
+        base = _sessions_dir()
+        if not base.exists():
+            return []
+        sessions = []
+        for d in sorted(base.iterdir(), reverse=True):
+            meta_path = d / "metadata.json"
+            if meta_path.exists():
+                try:
+                    meta = json.loads(meta_path.read_text())
+                except json.JSONDecodeError:
+                    continue
+                sessions.append(
+                    {
+                        "session_id": meta.get("session_id", d.name),
+                        "start_utc": meta.get("start_utc"),
+                        "end_utc": meta.get("end_utc"),
+                        "rows_logged": meta.get("rows_logged"),
+                    }
+                )
+        return sessions
+
+    @router.get("/api/sessions/{session_id}")
+    def get_session(session_id: str) -> dict:
+        # Session ids are generated internally; reject any path-like input.
+        if "/" in session_id or "\\" in session_id or ".." in session_id:
+            raise HTTPException(400, "invalid session id")
+        meta_path = _sessions_dir() / session_id / "metadata.json"
+        if not meta_path.exists():
+            raise HTTPException(404, "session not found")
+        return json.loads(meta_path.read_text())
+
+    # -- diagnostics ---------------------------------------------------------
+
+    @router.get("/api/camera/measure")
+    def camera_measure(frames: int = 30) -> dict:
+        """Measure actual capture rate (steals frames from the engine briefly;
+        intended for SETUP, not active tracking)."""
+        if engine.status()["state"] in ("BASELINING", "TRACKING_GOOD", "TRACKING_DEGRADED"):
+            raise HTTPException(409, "not available during active tracking")
+        return measure_capture(engine.source, min(max(frames, 5), 120))
+
+    return router
+
+
+def create_stream_router(streamer) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/stream/provider.mjpg")
+    async def provider_stream():
+        return StreamingResponse(
+            streamer.stream(), media_type="multipart/x-mixed-replace; boundary=frame"
+        )
+
+    return router

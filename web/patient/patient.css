@@ -1,0 +1,22 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0b0e12;
+  cursor: none;
+}
+
+#canvas { display: block; width: 100vw; height: 100vh; }
+
+.state-dot {
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #555;
+}
+.state-dot.good { background: #3ecf6f; }
+.state-dot.degraded { background: #f0b429; }
+.state-dot.lost { background: #ef5350; }

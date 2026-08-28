@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Head Motion Tracker — Provider</title>
+  <link rel="stylesheet" href="/static/provider/provider.css" />
+</head>
+<body>
+  <header>
+    <h1>HEAD MOTION TRACKER</h1>
+    <div id="calibWarning" class="warn-banner hidden">UNCALIBRATED — output is not metric</div>
+    <div class="header-right">
+      <span id="stateBadge" class="badge">—</span>
+      <span id="fps" class="fps">— FPS</span>
+      <span id="wsStatus" class="ws-dot" title="WebSocket"></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="video-pane">
+      <div class="video-wrap" id="videoWrap">
+        <img id="video" src="/stream/provider.mjpg" alt="camera preview" />
+        <div id="assignHint" class="assign-hint hidden">Click a detected blob to assign marker <b id="assignHintId"></b></div>
+      </div>
+    </section>
+
+    <aside class="metrics-pane">
+      <div class="metric-group">
+        <div class="metric"><span>Markers</span><b id="markerCount">—</b></div>
+        <div class="metric"><span>RMS</span><b id="rms">—</b></div>
+        <div class="metric"><span>Confidence</span><b id="confidence">—</b></div>
+      </div>
+      <div class="metric-group">
+        <div class="metric"><span>X</span><b id="poseX">—</b></div>
+        <div class="metric"><span>Y</span><b id="poseY">—</b></div>
+        <div class="metric"><span>Z</span><b id="poseZ">—</b></div>
+        <div class="metric"><span>Roll</span><b id="poseRoll">—</b></div>
+        <div class="metric"><span>Pitch</span><b id="posePitch">—</b></div>
+        <div class="metric"><span>Yaw</span><b id="poseYaw">—</b></div>
+      </div>
+      <div class="metric-group motion-group">
+        <div class="metric big"><span>Motion</span><b id="motion">—</b></div>
+      </div>
+      <div id="debugPane" class="metric-group debug hidden">
+        <div class="metric"><span>Raw X/Y/Z</span><b id="rawXYZ">—</b></div>
+        <div class="metric"><span>Raw R/P/Y</span><b id="rawRPY">—</b></div>
+        <div class="metric"><span>detect ms</span><b id="tDetect">—</b></div>
+        <div class="metric"><span>assoc ms</span><b id="tAssoc">—</b></div>
+        <div class="metric"><span>pose ms</span><b id="tPose">—</b></div>
+        <div class="metric"><span>total ms</span><b id="tTotal">—</b></div>
+        <div class="metric"><span>session</span><b id="sessionId">—</b></div>
+      </div>
+    </aside>
+  </main>
+
+  <section id="setupPanel" class="setup-panel">
+    <div class="panel-block">
+      <h2>Camera</h2>
+      <label>Exposure (µs)
+        <input type="number" id="exposure" min="10" max="1000000" step="100" />
+      </label>
+      <label>Gain
+        <input type="number" id="gain" min="1" max="64" step="0.5" />
+      </label>
+      <button id="applyCamera">Apply</button>
+      <span id="cameraLocked" class="locked-note hidden">locked during tracking</span>
+    </div>
+    <div class="panel-block">
+      <h2>Detector</h2>
+      <label>Threshold <input type="range" id="threshold" min="0" max="255" /><span id="thresholdVal"></span></label>
+      <label>Min area <input type="number" id="minArea" min="1" step="1" /></label>
+      <label>Max area <input type="number" id="maxArea" min="1" step="10" /></label>
+      <label>Min circularity <input type="number" id="minCirc" min="0" max="1" step="0.05" /></label>
+      <button id="applyDetector">Apply</button>
+    </div>
+    <div class="panel-block">
+      <h2>Markers</h2>
+      <div id="markerButtons" class="marker-buttons"></div>
+      <div id="assignments" class="assignments"></div>
+      <button id="clearMarkers">Clear all</button>
+    </div>
+  </section>
+
+  <footer>
+    <button id="btnPrepare">SETUP</button>
+    <button id="btnStart" class="primary">START TRACKING</button>
+    <button id="btnStop" class="danger">STOP</button>
+    <button id="btnRezero">RE-ZERO</button>
+    <button id="btnReset">RESET</button>
+    <button id="btnDebug">DEBUG</button>
+    <span id="message" class="message"></span>
+  </footer>
+
+  <script src="/static/shared/common.js"></script>
+  <script src="/static/provider/provider.js"></script>
+</body>
+</html>

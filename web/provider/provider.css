@@ -1,0 +1,151 @@
+:root {
+  --bg: #101318;
+  --panel: #1a1f27;
+  --border: #2b3240;
+  --text: #dce3ee;
+  --muted: #8b95a7;
+  --accent: #4da3ff;
+  --good: #3ecf6f;
+  --warn: #f0b429;
+  --bad: #ef5350;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+header h1 { font-size: 15px; letter-spacing: 2px; margin: 0; flex: 0 0 auto; }
+.header-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+
+.warn-banner {
+  background: var(--bad);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 4px;
+}
+
+.badge {
+  padding: 3px 12px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 13px;
+  background: var(--border);
+}
+.badge.state-TRACKING_GOOD { background: var(--good); color: #06280f; }
+.badge.state-TRACKING_DEGRADED { background: var(--warn); color: #33270a; }
+.badge.state-LOST { background: var(--bad); color: #fff; }
+.badge.state-READY { background: var(--accent); color: #082033; }
+.badge.state-BASELINING { background: #7e57c2; color: #fff; }
+
+.fps { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.ws-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); display: inline-block; }
+.ws-dot.connected { background: var(--good); }
+
+main { display: flex; flex: 1; min-height: 0; }
+
+.video-pane { flex: 1; padding: 10px; min-width: 0; }
+.video-wrap { position: relative; height: 100%; display: flex; align-items: flex-start; justify-content: center; }
+#video {
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--border);
+  background: #000;
+}
+#video.assigning { cursor: crosshair; outline: 2px solid var(--accent); }
+
+.assign-hint {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--accent);
+  color: #082033;
+  font-size: 13px;
+  padding: 4px 12px;
+  border-radius: 4px;
+}
+
+.metrics-pane {
+  width: 230px;
+  padding: 10px;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  overflow-y: auto;
+}
+.metric-group { border-bottom: 1px solid var(--border); padding: 8px 0; }
+.metric { display: flex; justify-content: space-between; padding: 2px 0; font-size: 13px; }
+.metric span { color: var(--muted); }
+.metric b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.metric.big b { font-size: 22px; color: var(--accent); }
+.debug .metric b { font-size: 11px; }
+
+.setup-panel {
+  display: flex;
+  gap: 16px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.setup-panel.collapsed { display: none; }
+.panel-block h2 { font-size: 12px; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+.panel-block label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; margin-right: 10px; color: var(--muted); }
+.panel-block input[type="number"] { width: 90px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 4px; padding: 4px; }
+.panel-block input[type="range"] { width: 130px; }
+
+.marker-buttons { display: flex; gap: 6px; margin-bottom: 6px; }
+.marker-buttons button {
+  width: 34px; height: 34px;
+  border-radius: 50%;
+  font-weight: 700;
+}
+.marker-buttons button.active { background: var(--accent); color: #082033; }
+.marker-buttons button.assigned { border-color: var(--good); color: var(--good); }
+.marker-buttons button.active.assigned { background: var(--good); color: #06280f; }
+.assignments { font-size: 11px; color: var(--muted); min-height: 15px; }
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+button {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--good); color: #06280f; border-color: var(--good); font-weight: 700; }
+button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.message { color: var(--warn); font-size: 12px; margin-left: 8px; }
+.locked-note { color: var(--warn); font-size: 11px; }
+.hidden { display: none !important; }
