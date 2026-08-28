@@ -34,7 +34,7 @@ markers:
   - id: 1
     position: [-75.0, 55.0, 0.0]
   - id: 2
-    position: [70.0, 45.0, 20.0]
+    position: [90.0, 30.0, 20.0]
   - id: 3
     position: [-60.0, -55.0, 30.0]
   - id: 4
