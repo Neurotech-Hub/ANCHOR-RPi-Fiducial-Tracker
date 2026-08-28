@@ -199,7 +199,7 @@ def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIR
     return router
 
 
-def create_stream_router(streamer) -> APIRouter:
+def create_stream_router(streamer, threshold_streamer=None) -> APIRouter:
     router = APIRouter()
 
     @router.get("/stream/provider.mjpg")
@@ -207,5 +207,14 @@ def create_stream_router(streamer) -> APIRouter:
         return StreamingResponse(
             streamer.stream(), media_type="multipart/x-mixed-replace; boundary=frame"
         )
+
+    if threshold_streamer is not None:
+
+        @router.get("/stream/threshold.mjpg")
+        async def threshold_stream():
+            return StreamingResponse(
+                threshold_streamer.stream(),
+                media_type="multipart/x-mixed-replace; boundary=frame",
+            )
 
     return router

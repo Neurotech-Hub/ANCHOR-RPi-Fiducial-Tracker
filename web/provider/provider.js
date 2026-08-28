@@ -127,13 +127,27 @@ el("applyCamera").onclick = async () => {
   }
 };
 
-el("threshold").oninput = () => { el("thresholdVal").textContent = el("threshold").value; };
+// The threshold slider lives beside the threshold preview and applies live
+// (debounced) so its effect is immediately visible in the binary view.
+let thresholdTimer = null;
+el("threshold").oninput = () => {
+  el("thresholdVal").textContent = el("threshold").value;
+  clearTimeout(thresholdTimer);
+  thresholdTimer = setTimeout(async () => {
+    try {
+      await apiSend("/api/config", "PUT", {
+        detector: { threshold: parseInt(el("threshold").value, 10) },
+      });
+    } catch (e) {
+      showMessage(e.message);
+    }
+  }, 200);
+};
 
 el("applyDetector").onclick = async () => {
   try {
     await apiSend("/api/config", "PUT", {
       detector: {
-        threshold: parseInt(el("threshold").value, 10),
         min_area_px: parseFloat(el("minArea").value),
         max_area_px: parseFloat(el("maxArea").value),
         min_circularity: parseFloat(el("minCirc").value),

@@ -19,9 +19,19 @@
 
   <main>
     <section class="video-pane">
-      <div class="video-wrap" id="videoWrap">
-        <img id="video" src="/stream/provider.mjpg" alt="camera preview" />
-        <div id="assignHint" class="assign-hint hidden">Click a detected blob to assign marker <b id="assignHintId"></b></div>
+      <div class="feeds-row">
+        <div class="video-wrap" id="videoWrap">
+          <img id="video" src="/stream/provider.mjpg" alt="camera preview" />
+          <div id="assignHint" class="assign-hint hidden">Click a detected blob to assign marker <b id="assignHintId"></b></div>
+        </div>
+        <aside class="thresh-pane">
+          <div class="thresh-title">Threshold view</div>
+          <img id="threshVideo" src="/stream/threshold.mjpg" alt="threshold preview" />
+          <label class="thresh-control">Threshold
+            <input type="range" id="threshold" min="0" max="255" />
+            <span id="thresholdVal"></span>
+          </label>
+        </aside>
       </div>
       <div class="chart-pane">
         <div class="chart-panel">
@@ -84,7 +94,6 @@
     </div>
     <div class="panel-block">
       <h2>Detector</h2>
-      <label>Threshold <input type="range" id="threshold" min="0" max="255" /><span id="thresholdVal"></span></label>
       <label>Min area <input type="number" id="minArea" min="1" step="1" /></label>
       <label>Max area <input type="number" id="maxArea" min="1" step="10" /></label>
       <label>Min circularity <input type="number" id="minCirc" min="0" max="1" step="0.05" /></label>

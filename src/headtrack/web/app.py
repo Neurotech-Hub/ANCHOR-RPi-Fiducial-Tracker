@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from ..config import ConfigStore
 from ..tracking.engine import TrackingEngine
 from .routes import create_api_router, create_stream_router
-from .video import MjpegStreamer
+from .video import MjpegStreamer, render_threshold
 from .websocket import TrackingBroadcaster
 
 # src/headtrack/web/app.py -> parents[3] is the repo root in the src layout.
@@ -24,6 +24,14 @@ if not WEB_ROOT.exists():  # non-editable install: fall back to CWD-relative
 def create_app(engine: TrackingEngine, config_store: ConfigStore) -> FastAPI:
     web_cfg = config_store.config.web
     streamer = MjpegStreamer(engine, fps=web_cfg.mjpeg_fps, quality=web_cfg.mjpeg_quality)
+    # Small binary preview for threshold tuning: reduced rate/quality and
+    # half resolution keep the extra stream cheap on the Pi.
+    threshold_streamer = MjpegStreamer(
+        engine,
+        fps=min(10.0, web_cfg.mjpeg_fps),
+        quality=70,
+        render=lambda gray, result: render_threshold(gray, config_store.config.detector),
+    )
     broadcaster = TrackingBroadcaster(engine)
 
     @asynccontextmanager
@@ -36,7 +44,7 @@ def create_app(engine: TrackingEngine, config_store: ConfigStore) -> FastAPI:
 
     app = FastAPI(title="Head Motion Tracker", lifespan=lifespan)
     app.include_router(create_api_router(engine, config_store))
-    app.include_router(create_stream_router(streamer))
+    app.include_router(create_stream_router(streamer, threshold_streamer))
 
     @app.websocket("/ws/tracking")
     async def ws_tracking(websocket: WebSocket):

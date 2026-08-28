@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Callable
 
 import cv2
 import numpy as np
 
+from ..config import DetectorConfig
 from ..models import TrackingResult, TrackingState
 from ..tracking.engine import TrackingEngine
 
@@ -60,11 +62,35 @@ def render_overlay(gray: np.ndarray, result: TrackingResult) -> np.ndarray:
     return img
 
 
+def render_threshold(gray: np.ndarray, cfg: DetectorConfig, scale: float = 0.5) -> np.ndarray:
+    """Binary preview reproducing the detector's preprocessing exactly
+    (blur -> threshold -> morphology, spec §11), downscaled so the side
+    panel stays cheap to encode and transmit."""
+    img = gray
+    if cfg.blur_ksize and cfg.blur_ksize >= 3:
+        k = cfg.blur_ksize | 1
+        img = cv2.GaussianBlur(img, (k, k), 0)
+    _, binary = cv2.threshold(img, cfg.threshold, 255, cv2.THRESH_BINARY)
+    if cfg.morphology_kernel and cfg.morphology_kernel >= 2:
+        kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (cfg.morphology_kernel, cfg.morphology_kernel)
+        )
+        binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel)
+    return cv2.resize(binary, dsize=None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
+
 class MjpegStreamer:
-    def __init__(self, engine: TrackingEngine, fps: float = 15.0, quality: int = 80):
+    def __init__(
+        self,
+        engine: TrackingEngine,
+        fps: float = 15.0,
+        quality: int = 80,
+        render: Callable[[np.ndarray, TrackingResult], np.ndarray] | None = None,
+    ):
         self._engine = engine
         self._interval = 1.0 / fps
         self._quality = int(quality)
+        self._render = render or render_overlay
         self._cache_lock = threading.Lock()
         self._cached_version = -1
         self._cached_jpeg: bytes | None = None
@@ -77,7 +103,7 @@ class MjpegStreamer:
                 return self._cached_jpeg
         if gray is None:
             return None
-        img = render_overlay(gray, result)
+        img = self._render(gray, result)
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self._quality])
         if not ok:
             return None
