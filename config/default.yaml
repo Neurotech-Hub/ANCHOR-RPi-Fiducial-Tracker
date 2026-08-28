@@ -1,0 +1,100 @@
+# Head Motion Tracker default configuration.
+# Values marked TUNE are engineering placeholders until hardware testing.
+
+camera:
+  # picamera2 | synthetic | file
+  source: picamera2
+  width: 1920
+  height: 1080
+  fps: 30
+  # null = leave at camera default until provider locks values during SETUP
+  exposure_us: null
+  analogue_gain: null
+  # Only used when source: file — glob of still frames to loop over
+  file_pattern: "tests/fixtures/*.png"
+
+calibration:
+  # Device-specific, gitignored. If missing and source is synthetic, a
+  # nominal synthetic calibration is generated automatically.
+  path: var/calibration/camera.json
+
+headgear:
+  path: config/headgear/headband_v1.yaml
+
+detector:
+  threshold: 220          # TUNE
+  blur_ksize: 0           # 0 = disabled, otherwise odd Gaussian kernel size
+  morphology_kernel: 0    # 0 = disabled
+  min_area_px: 25         # TUNE
+  max_area_px: 2000       # TUNE
+  min_circularity: 0.65   # TUNE
+  max_aspect_ratio: 1.5   # TUNE
+  max_candidates: 30
+
+association:
+  max_distance_px: 40.0
+  max_radius_change_fraction: 0.5
+  # Radius (px) used to snap provider assignment clicks to a candidate
+  assign_snap_px: 60.0
+
+pose:
+  max_reprojection_rms_px: 2.0
+  max_marker_reprojection_px: 4.0
+  # Outlier rejection: worst marker dropped if its residual exceeds this and
+  # the 4-point re-solve improves RMS by at least the given fraction
+  outlier_residual_px: 3.0
+  outlier_improvement_fraction: 0.5
+  max_jump_mm: 10.0
+  max_jump_deg: 5.0
+
+tracking:
+  min_markers: 4
+  lost_grace_frames: 5
+  baseline_frames: 20
+  baseline_max_frames: 90
+  # Baseline stability: max std-dev of translation samples (mm)
+  baseline_stability_mm: 1.0
+
+filter:
+  enabled: true
+  type: one_euro
+  translation:
+    min_cutoff: 1.0
+    beta: 0.05
+    d_cutoff: 1.0
+  rotation:
+    min_cutoff: 1.0
+    beta: 0.05
+    d_cutoff: 1.0
+  patient:
+    min_cutoff: 0.8
+    beta: 0.03
+    d_cutoff: 1.0
+
+motion:
+  envelope_radius_mm: 100.0
+
+feedback:
+  reference_point_mm: [0.0, 0.0, -50.0]
+  x_axis: [1.0, 0.0, 0.0]
+  y_axis: [0.0, 1.0, 0.0]
+  mm_to_screen_scale: 20.0
+  invert_x: false
+  invert_y: false
+  deadband_mm: 0.0
+  max_display_mm: 5.0
+
+web:
+  host: 0.0.0.0
+  port: 8000
+  # Provider MJPEG stream target frame rate / JPEG quality
+  mjpeg_fps: 15
+  mjpeg_quality: 80
+  # Patient page marks data stale after this many ms without an update
+  stale_after_ms: 500
+
+logging:
+  enabled: true
+  directory: var/sessions
+  # Bounded logger queue; rows are dropped (and counted) if the disk stalls
+  queue_size: 2000

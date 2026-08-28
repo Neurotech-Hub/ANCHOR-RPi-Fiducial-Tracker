@@ -1,0 +1,22 @@
+# Device-specific runtime state (calibration, sessions, logs)
+var/
+
+# Runtime session data (alternate location per spec)
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# OS / editor
+.DS_Store
+*.swp

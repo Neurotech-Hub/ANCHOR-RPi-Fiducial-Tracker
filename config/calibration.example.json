@@ -1,0 +1,13 @@
+{
+  "camera_model": "OV5647",
+  "resolution": [1920, 1080],
+  "camera_matrix": [
+    [1400.0, 0.0, 960.0],
+    [0.0, 1400.0, 540.0],
+    [0.0, 0.0, 1.0]
+  ],
+  "distortion_coefficients": [0.0, 0.0, 0.0, 0.0, 0.0],
+  "rms_reprojection_error_px": 0.0,
+  "date": "2026-01-01T00:00:00Z",
+  "notes": "EXAMPLE ONLY. Real calibration lives in var/calibration/camera.json, produced by scripts/calibrate_camera.py in the IR/tracking optical state."
+}

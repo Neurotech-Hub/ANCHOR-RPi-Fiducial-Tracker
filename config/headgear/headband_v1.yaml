@@ -1,0 +1,29 @@
+# PLACEHOLDER — replace with measured CAD coordinates.
+# These are the illustrative example values from the v1 specification (§6.3)
+# and MUST NOT be used for quantitative measurement.
+#
+# Coordinate convention (headgear frame H):
+#   +X: patient's right
+#   +Y: superior (toward top of head)
+#   +Z: anterior (outward from face/headband)
+# Units: millimeters. The origin is defined in CAD and must remain stable.
+
+name: headband_v1
+units: mm
+coordinate_convention:
+  x: patient_right
+  y: superior
+  z: anterior
+markers:
+  - id: 1
+    position: [-52.4, 28.1, 8.5]
+  - id: 2
+    position: [-38.2, -31.5, 4.2]
+  - id: 3
+    position: [43.8, -27.3, 10.4]
+  - id: 4
+    position: [2.1, -45.0, 21.0]
+  - id: 5
+    position: [59.4, 15.2, -1.8]
+feedback_reference_point: [0.0, 0.0, -50.0]
+motion_envelope_radius_mm: 100.0

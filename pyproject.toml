@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "headtrack"
+version = "0.1.0"
+description = "Head motion fiducial tracking system (Raspberry Pi 5 + IR camera + retroreflective fiducials)"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Proprietary" }
+dependencies = [
+    "numpy>=1.24",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic>=2.5",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+# On the Raspberry Pi, OpenCV and Picamera2 are preferably installed via apt
+# (python3-opencv, python3-picamera2) with a --system-site-packages venv.
+# The "cv" extra is for development machines without system OpenCV.
+cv = ["opencv-python>=4.8"]
+dev = ["opencv-python>=4.8", "pytest>=8.0", "httpx>=0.27"]
+
+[project.scripts]
+headtrack = "headtrack.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
