@@ -1,29 +1,45 @@
-# PLACEHOLDER — replace with measured CAD coordinates.
-# These are the illustrative example values from the v1 specification (§6.3)
-# and MUST NOT be used for quantitative measurement.
+# Fiducial array v1 — measured CAD coordinates (Fusion 360 design).
 #
-# Coordinate convention (headgear frame H):
-#   +X: patient's right
-#   +Y: superior (toward top of head)
-#   +Z: anterior (outward from face/headband)
-# Units: millimeters. The origin is defined in CAD and must remain stable.
+# Five 15 mm white spheres on posts, connected by a black X-frame (frame is
+# not detected; only the spheres are white/retroreflective).
+#
+# Coordinate frame (from CAD, kept as-is):
+#   +X: image-right when the camera views the array top-down
+#   +Y: image-up in that view ("back" in CAD; front of the array is -Y)
+#   +Z: toward the camera lens (post/extrude direction, "top" in CAD)
+#
+# Session convention: the camera views the array top-down, so reported
+# motion axes are dx = image-right, dy = image-up, dz = toward camera, and
+# the default patient-feedback mapping (x=[1,0,0], y=[0,1,0]) matches the
+# image directions. Revisit this block if the mounting orientation changes.
+#
+# Note: all sphere centers sit uniformly +2 mm in Z above the CAD post
+# dimensions listed below. A uniform offset only shifts the frame origin and
+# has no effect on relative pose measurement, so the CAD values are used
+# directly (F1 defines Z = 0).
+#
+# Top view:
+#   F1-----F2
+#   ---F5---
+#   F3-----F4
 
 name: headband_v1
 units: mm
 coordinate_convention:
-  x: patient_right
-  y: superior
-  z: anterior
+  x: image_right_top_down
+  y: image_up_top_down
+  z: toward_camera
+marker_diameter_mm: 15.0
 markers:
   - id: 1
-    position: [-52.4, 28.1, 8.5]
+    position: [-75.0, 55.0, 0.0]
   - id: 2
-    position: [-38.2, -31.5, 4.2]
+    position: [70.0, 45.0, 20.0]
   - id: 3
-    position: [43.8, -27.3, 10.4]
+    position: [-60.0, -55.0, 30.0]
   - id: 4
-    position: [2.1, -45.0, 21.0]
+    position: [65.0, -50.0, 10.0]
   - id: 5
-    position: [59.4, 15.2, -1.8]
+    position: [0.0, 0.0, 50.0]
 feedback_reference_point: [0.0, 0.0, -50.0]
 motion_envelope_radius_mm: 100.0

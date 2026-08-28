@@ -26,7 +26,7 @@ detector:
   blur_ksize: 0           # 0 = disabled, otherwise odd Gaussian kernel size
   morphology_kernel: 0    # 0 = disabled
   min_area_px: 25         # TUNE
-  max_area_px: 2000       # TUNE
+  max_area_px: 5000       # TUNE — sized for 15 mm spheres down to ~35 cm working distance
   min_circularity: 0.65   # TUNE
   max_aspect_ratio: 1.5   # TUNE
   max_candidates: 30
