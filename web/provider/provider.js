@@ -5,7 +5,7 @@ const el = (id) => document.getElementById(id);
 
 const TRACKING_ACTIVE = new Set(["BASELINING", "TRACKING_GOOD", "TRACKING_DEGRADED", "LOST"]);
 
-let currentState = "IDLE";
+let currentState = null; // unknown until first packet/status arrives
 let assignMarkerId = null; // marker id being assigned, or null
 let markerIds = [];
 let assignments = {};
