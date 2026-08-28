@@ -10,6 +10,7 @@ let assignMarkerId = null; // marker id being assigned, or null
 let markerIds = [];
 let assignments = {};
 let minMarkers = 4; // refined from /api/config (tracking.min_markers)
+let poseRmsLimit = null; // pose.max_reprojection_rms_px from /api/config
 
 function showMessage(text, isError = true) {
   const m = el("message");
@@ -50,11 +51,11 @@ function onPacket(p) {
   el("tPose").textContent = fmt(p.timing_ms.pose, 1);
   el("tTotal").textContent = fmt(p.timing_ms.total, 1);
   el("sessionId").textContent = p.session_id || "—";
-  updateReadyHint(p.marker_count);
+  updateReadyHint(p);
 }
 
 /* Explain why START TRACKING is unavailable (spec-facing readiness cues). */
-function updateReadyHint(visibleCount) {
+function updateReadyHint(p) {
   const hint = el("readyHint");
   if (currentState === "READY" || TRACKING_ACTIVE.has(currentState)) {
     hint.textContent = "";
@@ -63,10 +64,16 @@ function updateReadyHint(visibleCount) {
   const assigned = Object.keys(assignments).length;
   if (assigned < minMarkers) {
     hint.textContent = `not ready — assign ${minMarkers - assigned} more marker${minMarkers - assigned === 1 ? "" : "s"}`;
-  } else if (visibleCount < minMarkers) {
-    hint.textContent = `not ready — only ${visibleCount}/${minMarkers} markers visible`;
+  } else if (p.marker_count < minMarkers) {
+    hint.textContent = `not ready — only ${p.marker_count}/${minMarkers} markers visible`;
+  } else if (p.rejected_marker_id != null) {
+    hint.textContent = `not ready — marker ${p.rejected_marker_id} rejected as outlier`;
+  } else if (p.reprojection_rms_px != null && poseRmsLimit != null && p.reprojection_rms_px > poseRmsLimit) {
+    hint.textContent = `not ready — pose rms ${p.reprojection_rms_px.toFixed(2)}px > limit ${poseRmsLimit}px`;
+  } else if (p.reprojection_rms_px != null) {
+    hint.textContent = `not ready — pose unstable (rms ${p.reprojection_rms_px.toFixed(2)}px)`;
   } else {
-    hint.textContent = "not ready — validating pose\u2026";
+    hint.textContent = "not ready — pose solve failing";
   }
 }
 
@@ -264,6 +271,7 @@ async function loadConfig() {
   try {
     const c = await apiGet("/api/config");
     minMarkers = c.tracking.min_markers ?? minMarkers;
+    poseRmsLimit = c.pose.max_reprojection_rms_px ?? null;
     el("threshold").value = c.detector.threshold;
     el("thresholdVal").textContent = c.detector.threshold;
     el("minArea").value = c.detector.min_area_px;

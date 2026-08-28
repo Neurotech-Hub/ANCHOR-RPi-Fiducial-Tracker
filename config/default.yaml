@@ -23,7 +23,9 @@ headgear:
 
 detector:
   threshold: 220          # TUNE
-  blur_ksize: 0           # 0 = disabled, otherwise odd Gaussian kernel size
+  # Gaussian blur smooths specular hot spots on the spheres into a single
+  # round blob (prefer raising this over lowering min_circularity)
+  blur_ksize: 5
   morphology_kernel: 0    # 0 = disabled
   min_area_px: 25         # TUNE
   max_area_px: 5000       # TUNE — sized for 15 mm spheres down to ~35 cm working distance
@@ -38,11 +40,14 @@ association:
   assign_snap_px: 60.0
 
 pose:
-  max_reprojection_rms_px: 2.0
-  max_marker_reprojection_px: 4.0
+  # Bring-up values sized for an UNCALIBRATED camera (nominal intrinsics
+  # produce a few px of systematic reprojection error). TIGHTEN after
+  # calibration: rms ~2.0, per-marker ~4.0, outlier ~3.0.
+  max_reprojection_rms_px: 4.0
+  max_marker_reprojection_px: 8.0
   # Outlier rejection: worst marker dropped if its residual exceeds this and
   # the 4-point re-solve improves RMS by at least the given fraction
-  outlier_residual_px: 3.0
+  outlier_residual_px: 6.0
   outlier_improvement_fraction: 0.5
   max_jump_mm: 10.0
   max_jump_deg: 5.0

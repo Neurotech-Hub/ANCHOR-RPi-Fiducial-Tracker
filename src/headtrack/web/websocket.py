@@ -32,6 +32,8 @@ def build_packet(result: TrackingResult) -> dict:
         "markers_visible": result.quality.visible_marker_ids,
         "marker_count": result.quality.marker_count,
         "reprojection_rms_px": result.quality.reprojection_rms_px,
+        "max_marker_error_px": result.quality.max_marker_error_px,
+        "rejected_marker_id": result.quality.rejected_marker_id,
         "confidence": result.quality.confidence,
         "raw_pose": result.raw_pose.as_dict() if result.raw_pose else None,
         "filtered_pose": result.filtered_pose.as_dict() if result.filtered_pose else None,

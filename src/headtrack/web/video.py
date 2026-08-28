@@ -39,15 +39,15 @@ def render_overlay(gray: np.ndarray, result: TrackingResult) -> np.ndarray:
         p = (int(rej.u), int(rej.v))
         radius = max(int(np.sqrt(4.0 * rej.area_px / np.pi) / 2) + 4, 8)
         cv2.circle(img, p, radius, _COLOR_REJECT, 2, cv2.LINE_AA)
-        cv2.putText(img, rej.reason, (p[0] + radius + 3, p[1] + 4),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, _COLOR_REJECT, 1, cv2.LINE_AA)
+        cv2.putText(img, rej.reason, (p[0] + radius + 3, p[1] + 5),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.65, _COLOR_REJECT, 2, cv2.LINE_AA)
 
     for marker_id, (pu, pv) in result.predicted_uv.items():
         p = (int(pu), int(pv))
         cv2.drawMarker(img, p, _COLOR_PREDICTED, cv2.MARKER_CROSS, 14, 1, cv2.LINE_AA)
         if marker_id not in result.observations:
             cv2.putText(img, f"{marker_id}?", (p[0] + 8, p[1] - 8),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, _COLOR_PREDICTED, 1, cv2.LINE_AA)
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.8, _COLOR_PREDICTED, 2, cv2.LINE_AA)
 
     for marker_id, obs in result.observations.items():
         p = (int(obs.u), int(obs.v))
@@ -55,8 +55,8 @@ def render_overlay(gray: np.ndarray, result: TrackingResult) -> np.ndarray:
         if obs.candidate is not None:
             radius = max(int(obs.candidate.equiv_diameter_px / 2) + 4, 10)
         cv2.circle(img, p, radius, _COLOR_ASSIGNED, 3, cv2.LINE_AA)
-        cv2.putText(img, str(marker_id), (p[0] + radius + 2, p[1] + 4),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, _COLOR_ASSIGNED, 2, cv2.LINE_AA)
+        cv2.putText(img, str(marker_id), (p[0] + radius + 3, p[1] + 6),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, _COLOR_ASSIGNED, 2, cv2.LINE_AA)
         predicted = result.predicted_uv.get(marker_id)
         if predicted is not None:
             cv2.line(img, (int(predicted[0]), int(predicted[1])), p, _COLOR_RESIDUAL, 1, cv2.LINE_AA)
@@ -66,9 +66,9 @@ def render_overlay(gray: np.ndarray, result: TrackingResult) -> np.ndarray:
     header = f"{state}  fps {result.fps:.1f}  markers {result.quality.marker_count}"
     if rms is not None:
         header += f"  rms {rms:.2f}px"
-    cv2.rectangle(img, (0, 0), (img.shape[1], 28), (30, 30, 30), -1)
+    cv2.rectangle(img, (0, 0), (img.shape[1], 36), (30, 30, 30), -1)
     color = _COLOR_TEXT if result.state != TrackingState.LOST else (60, 60, 230)
-    cv2.putText(img, header, (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 1, cv2.LINE_AA)
+    cv2.putText(img, header, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2, cv2.LINE_AA)
     return img
 
 
