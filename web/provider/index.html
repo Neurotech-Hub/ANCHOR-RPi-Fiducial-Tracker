@@ -23,6 +23,22 @@
         <img id="video" src="/stream/provider.mjpg" alt="camera preview" />
         <div id="assignHint" class="assign-hint hidden">Click a detected blob to assign marker <b id="assignHintId"></b></div>
       </div>
+      <div class="chart-pane">
+        <div class="chart-panel">
+          <div class="chart-head">
+            <span class="chart-title">Translation / motion (mm) — 30 s</span>
+            <span class="chart-legend" id="legendMm"></span>
+          </div>
+          <canvas id="chartMm"></canvas>
+        </div>
+        <div class="chart-panel">
+          <div class="chart-head">
+            <span class="chart-title">Rotation (deg) — 30 s</span>
+            <span class="chart-legend" id="legendDeg"></span>
+          </div>
+          <canvas id="chartDeg"></canvas>
+        </div>
+      </div>
     </section>
 
     <aside class="metrics-pane">
@@ -42,7 +58,7 @@
       <div class="metric-group motion-group">
         <div class="metric big"><span>Motion</span><b id="motion">—</b></div>
       </div>
-      <div id="debugPane" class="metric-group debug hidden">
+      <div id="debugPane" class="metric-group debug">
         <div class="metric"><span>Raw X/Y/Z</span><b id="rawXYZ">—</b></div>
         <div class="metric"><span>Raw R/P/Y</span><b id="rawRPY">—</b></div>
         <div class="metric"><span>detect ms</span><b id="tDetect">—</b></div>
@@ -74,25 +90,24 @@
       <label>Min circularity <input type="number" id="minCirc" min="0" max="1" step="0.05" /></label>
       <button id="applyDetector">Apply</button>
     </div>
-    <div class="panel-block">
+    <div class="panel-block markers-block">
       <h2>Markers</h2>
       <div id="markerButtons" class="marker-buttons"></div>
-      <div id="assignments" class="assignments"></div>
       <button id="clearMarkers">Clear all</button>
     </div>
   </section>
 
   <footer>
-    <button id="btnPrepare">SETUP</button>
     <button id="btnStart" class="primary">START TRACKING</button>
     <button id="btnStop" class="danger">STOP</button>
     <button id="btnRezero">RE-ZERO</button>
-    <button id="btnReset">RESET</button>
-    <button id="btnDebug">DEBUG</button>
+    <span id="readyHint" class="ready-hint"></span>
     <span id="message" class="message"></span>
+    <button id="btnReset" class="new-session">NEW SESSION</button>
   </footer>
 
   <script src="/static/shared/common.js"></script>
+  <script src="/static/provider/charts.js"></script>
   <script src="/static/provider/provider.js"></script>
 </body>
 </html>

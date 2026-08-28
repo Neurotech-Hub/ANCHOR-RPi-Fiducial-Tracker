@@ -64,14 +64,18 @@ def test_full_session_workflow(engine, tmp_path):
         result = engine.assign_marker(marker_id, float(u) + 5.0, float(v) - 4.0)
         assert result["marker_id"] == marker_id
 
-    # 3. Initial pose solves from the manual assignments -> READY, and the
-    #    unassigned fifth marker is auto-acquired near its projection.
+    # 3. Initial pose solves from the manual assignments -> READY. The
+    #    unassigned fifth marker must stay untracked even though it is
+    #    visible: the provider has full explicit control over the marker
+    #    set (auto-acquisition is future work).
     assert wait_for(lambda: engine.latest()[1].state == TrackingState.READY), (
         f"never reached READY: {engine.latest()[1].state}"
     )
-    assert wait_for(lambda: engine.latest()[1].quality.marker_count == 5), (
-        "marker 5 was not auto-acquired"
-    )
+    assert wait_for(lambda: engine.latest()[1].quality.marker_count == 4)
+    time.sleep(0.3)
+    result = engine.latest()[1]
+    assert result.quality.marker_count == 4
+    assert 5 not in result.quality.visible_marker_ids, "unassigned marker must not be auto-acquired"
 
     # 4. Start tracking: baseline then TRACKING_GOOD.
     session_id = engine.start_tracking()
@@ -101,10 +105,12 @@ def test_full_session_workflow(engine, tmp_path):
     assert wait_for(lambda: engine.latest()[1].state == TrackingState.TRACKING_GOOD, 15.0)
 
     # 7. Stop: session closed with CSV rows, metadata, and events on disk.
+    #    STOPPED is transient — assignments are retained and validation resumes,
+    #    so READY re-emerges without an explicit prepare step.
     engine.stop_tracking()
-    assert engine.latest()[1].state == TrackingState.STOPPED or wait_for(
-        lambda: engine.latest()[1].state == TrackingState.STOPPED
-    )
+    assert engine.status()["state"] in ("SETUP", "READY")
+    assert engine.status()["assignments"], "assignments must survive a stop"
+    assert wait_for(lambda: engine.status()["state"] == "READY"), "READY did not re-emerge after stop"
 
     session_dir = tmp_path / "sessions" / session_id
     assert (session_dir / "metadata.json").exists()

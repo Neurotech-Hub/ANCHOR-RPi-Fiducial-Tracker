@@ -90,6 +90,12 @@ class TrackingEngine:
 
     def start(self) -> None:
         self.source.start()
+        with self._lock:
+            # Setup/validation runs whenever no session is active, so the
+            # provider never has to explicitly "prepare"; IDLE only exists
+            # before the camera loop starts.
+            if self._sm.state is S.IDLE:
+                self._sm.transition(S.SETUP)
         self._running = True
         self._thread = threading.Thread(target=self._run, name="tracking-engine", daemon=True)
         self._thread.start()
@@ -219,6 +225,9 @@ class TrackingEngine:
                 self._session.log_event("session_stopped")
                 self._session.close()
                 self._session = None
+            # STOPPED is transient: assignments are kept and setup/validation
+            # resumes immediately, so READY re-emerges without re-preparing.
+            self._sm.transition(S.SETUP)
 
     def rezero(self) -> None:
         with self._lock:
@@ -384,8 +393,16 @@ class TrackingEngine:
         width, height = self.calibration.resolution
         margin = 20.0
         for marker_id, (u, v) in zip(self.headgear.marker_ids, projected):
-            predicted[marker_id] = (float(u), float(v))
             track = self._tracks[marker_id]
+            # v1: only explicitly assigned markers are tracked. Unassigned
+            # markers are ignored even when visible so the provider stays in
+            # full control (e.g. a marker expected to be compromised).
+            # Automatic acquisition of all markers is future work.
+            if marker_id not in self._manual_assignments:
+                track.visible = False
+                track.predicted_uv = None
+                continue
+            predicted[marker_id] = (float(u), float(v))
             track.predicted_uv = (float(u), float(v))
             # Markers projected far outside the frame cannot be observed;
             # they stay in the model and rejoin when they re-enter (spec §13.4).

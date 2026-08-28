@@ -9,6 +9,7 @@ let currentState = null; // unknown until first packet/status arrives
 let assignMarkerId = null; // marker id being assigned, or null
 let markerIds = [];
 let assignments = {};
+let minMarkers = 4; // refined from /api/config (tracking.min_markers)
 
 function showMessage(text, isError = true) {
   const m = el("message");
@@ -24,9 +25,11 @@ connectTrackingWS(onPacket, (status) => {
 });
 
 function onPacket(p) {
+  chartsPush(p);
   setState(p.tracking_state);
   el("fps").textContent = `${fmt(p.fps, 1)} FPS`;
-  el("markerCount").textContent = `${p.marker_count}/${markerIds.length || 5}`;
+  const assignedCount = Object.keys(assignments).length;
+  el("markerCount").textContent = `${p.marker_count}/${assignedCount || markerIds.length || 5}`;
   el("rms").textContent = fmt(p.reprojection_rms_px, 2, " px");
   el("confidence").textContent = fmt(p.confidence, 2);
 
@@ -47,6 +50,24 @@ function onPacket(p) {
   el("tPose").textContent = fmt(p.timing_ms.pose, 1);
   el("tTotal").textContent = fmt(p.timing_ms.total, 1);
   el("sessionId").textContent = p.session_id || "—";
+  updateReadyHint(p.marker_count);
+}
+
+/* Explain why START TRACKING is unavailable (spec-facing readiness cues). */
+function updateReadyHint(visibleCount) {
+  const hint = el("readyHint");
+  if (currentState === "READY" || TRACKING_ACTIVE.has(currentState)) {
+    hint.textContent = "";
+    return;
+  }
+  const assigned = Object.keys(assignments).length;
+  if (assigned < minMarkers) {
+    hint.textContent = `not ready — assign ${minMarkers - assigned} more marker${minMarkers - assigned === 1 ? "" : "s"}`;
+  } else if (visibleCount < minMarkers) {
+    hint.textContent = `not ready — only ${visibleCount}/${minMarkers} markers visible`;
+  } else {
+    hint.textContent = "not ready — validating pose\u2026";
+  }
 }
 
 function setState(state) {
@@ -63,7 +84,6 @@ function setState(state) {
 }
 
 function refreshButtons() {
-  el("btnPrepare").disabled = !["IDLE", "STOPPED"].includes(currentState);
   el("btnStart").disabled = currentState !== "READY";
   el("btnStop").disabled = !TRACKING_ACTIVE.has(currentState);
   el("btnRezero").disabled = !["TRACKING_GOOD", "TRACKING_DEGRADED"].includes(currentState);
@@ -81,7 +101,6 @@ async function action(path, label) {
   await refreshStatus();
 }
 
-el("btnPrepare").onclick = () => action("/api/tracking/prepare", "setup");
 el("btnStart").onclick = () => action("/api/tracking/start", "start");
 el("btnStop").onclick = () => action("/api/tracking/stop", "stop");
 el("btnRezero").onclick = () => {
@@ -90,12 +109,10 @@ el("btnRezero").onclick = () => {
   }
 };
 el("btnReset").onclick = () => {
-  if (currentState === "IDLE" || confirm("Reset tracking? Any active session will be stopped.")) {
-    action("/api/tracking/reset", "reset");
+  if (confirm("Start a new session? Marker assignments will be cleared and any active tracking stopped.")) {
+    action("/api/tracking/reset", "new session");
   }
 };
-el("btnDebug").onclick = () => el("debugPane").classList.toggle("hidden");
-
 /* ---------------- camera / detector controls ---------------- */
 
 el("applyCamera").onclick = async () => {
@@ -134,6 +151,8 @@ function buildMarkerButtons() {
   const wrap = el("markerButtons");
   wrap.innerHTML = "";
   for (const id of markerIds) {
+    const cell = document.createElement("div");
+    cell.className = "marker-cell";
     const b = document.createElement("button");
     b.textContent = id;
     b.dataset.markerId = id;
@@ -145,21 +164,25 @@ function buildMarkerButtons() {
       el("video").classList.add("assigning");
       updateMarkerButtons();
     };
-    wrap.appendChild(b);
+    const coord = document.createElement("span");
+    coord.className = "marker-coord";
+    cell.appendChild(b);
+    cell.appendChild(coord);
+    wrap.appendChild(cell);
   }
   updateMarkerButtons();
 }
 
 function updateMarkerButtons() {
-  for (const b of el("markerButtons").children) {
+  for (const cell of el("markerButtons").children) {
+    const b = cell.querySelector("button");
     const id = b.dataset.markerId;
     b.classList.toggle("active", assignMarkerId !== null && String(assignMarkerId) === id);
     b.classList.toggle("assigned", id in assignments);
+    const uv = assignments[id];
+    cell.querySelector(".marker-coord").textContent =
+      uv ? `${uv[0].toFixed(0)}, ${uv[1].toFixed(0)}` : "—";
   }
-  const parts = Object.entries(assignments).map(
-    ([id, uv]) => `${id}→(${uv[0].toFixed(0)}, ${uv[1].toFixed(0)})`
-  );
-  el("assignments").textContent = parts.length ? parts.join("  ") : "no assignments";
 }
 
 function stopAssigning() {
@@ -226,6 +249,7 @@ async function refreshStatus() {
 async function loadConfig() {
   try {
     const c = await apiGet("/api/config");
+    minMarkers = c.tracking.min_markers ?? minMarkers;
     el("threshold").value = c.detector.threshold;
     el("thresholdVal").textContent = c.detector.threshold;
     el("minArea").value = c.detector.min_area_px;

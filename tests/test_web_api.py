@@ -40,7 +40,7 @@ def test_pages_served(client):
 
 def test_status_and_config(client):
     status = client.get("/api/status").json()
-    assert status["state"] == "IDLE"
+    assert status["state"] == "SETUP"  # engine auto-enters SETUP on startup
     assert status["headgear"]["marker_ids"] == [1, 2, 3, 4, 5]
 
     config = client.get("/api/config").json()
@@ -72,9 +72,9 @@ def test_camera_endpoints(client):
 
 
 def test_tracking_flow_guards(client):
-    # Cannot start from IDLE.
+    # Cannot start before validation passes (SETUP, no assignments).
     assert client.post("/api/tracking/start").status_code == 409
-    # Prepare enters SETUP.
+    # Prepare is a harmless no-op now that SETUP is the resting state.
     assert client.post("/api/tracking/prepare").json()["state"] == "SETUP"
     # Assignment with no nearby blob -> 404.
     r = client.post("/api/markers/assign", json={"marker_id": 1, "u": 5.0, "v": 5.0})
