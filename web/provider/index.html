@@ -21,11 +21,13 @@
     <section class="video-pane">
       <div class="feeds-row">
         <div class="video-wrap" id="videoWrap">
-          <img id="video" src="/stream/provider.mjpg" alt="camera preview" />
+          <img id="video" class="feed-frame" src="/stream/provider.mjpg" alt="camera preview" />
         </div>
         <aside class="thresh-pane">
           <div class="thresh-title">Threshold view</div>
-          <img id="threshVideo" src="/stream/threshold.mjpg" alt="threshold preview" />
+          <div class="thresh-media">
+            <img id="threshVideo" class="feed-frame" src="/stream/threshold.mjpg" alt="threshold preview" />
+          </div>
           <label class="thresh-control">Threshold
             <input type="range" id="threshold" min="0" max="255" />
             <span id="thresholdVal"></span>
