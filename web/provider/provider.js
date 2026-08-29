@@ -445,6 +445,19 @@ refreshStatus();
 setInterval(refreshStatus, 2000);
 refreshButtons();
 
+/* Ensure setup controls hydrate even if the first status poll races. */
+(async () => {
+  try {
+    await loadConfig();
+    await loadEnvironments();
+    await loadFixtureOptions();
+    await refreshStatus();
+    refreshButtons();
+  } catch (e) {
+    console.error(e);
+  }
+})();
+
 /* ---------------- video / chart vertical split ---------------- */
 
 (function initVideoChartSplit() {
