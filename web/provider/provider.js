@@ -327,3 +327,67 @@ loadFixtureOptions();
 refreshStatus();
 setInterval(refreshStatus, 2000);
 refreshButtons();
+
+/* ---------------- video / chart vertical split ---------------- */
+
+(function initVideoChartSplit() {
+  const pane = document.querySelector(".video-pane");
+  const feeds = document.querySelector(".feeds-row");
+  const handle = el("vSplit");
+  if (!pane || !feeds || !handle) return;
+
+  const STORAGE_KEY = "anchor.provider.feedsFraction";
+  const MIN = 0.22;
+  const MAX = 0.78;
+
+  function clamp(f) {
+    return Math.min(MAX, Math.max(MIN, f));
+  }
+
+  function applyFraction(f) {
+    f = clamp(f);
+    pane.style.setProperty("--feeds-fraction", `${(f * 100).toFixed(2)}%`);
+    return f;
+  }
+
+  let fraction = clamp(parseFloat(localStorage.getItem(STORAGE_KEY) || "0.52") || 0.52);
+  applyFraction(fraction);
+
+  let dragging = false;
+
+  function onPointerDown(ev) {
+    if (ev.button != null && ev.button !== 0) return;
+    dragging = true;
+    handle.classList.add("dragging");
+    document.body.classList.add("split-dragging");
+    handle.setPointerCapture?.(ev.pointerId);
+    ev.preventDefault();
+  }
+
+  function onPointerMove(ev) {
+    if (!dragging) return;
+    const rect = pane.getBoundingClientRect();
+    if (rect.height < 1) return;
+    // Account for pane padding so the handle tracks the cursor.
+    const padTop = parseFloat(getComputedStyle(pane).paddingTop) || 0;
+    const y = ev.clientY - rect.top - padTop;
+    const usable = rect.height - padTop - (parseFloat(getComputedStyle(pane).paddingBottom) || 0);
+    fraction = applyFraction(y / usable);
+  }
+
+  function onPointerUp(ev) {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("dragging");
+    document.body.classList.remove("split-dragging");
+    try {
+      handle.releasePointerCapture?.(ev.pointerId);
+    } catch (_) { /* already released */ }
+    localStorage.setItem(STORAGE_KEY, String(fraction));
+  }
+
+  handle.addEventListener("pointerdown", onPointerDown);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
+})();
