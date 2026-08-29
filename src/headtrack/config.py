@@ -104,11 +104,19 @@ class FeedbackConfig(BaseModel):
     reference_point_mm: list[float] = [0.0, 0.0, -50.0]
     x_axis: list[float] = [1.0, 0.0, 0.0]
     y_axis: list[float] = [0.0, 1.0, 0.0]
-    mm_to_screen_scale: float = 20.0
+    mm_to_screen_scale: float = 18.0
     invert_x: bool = False
     invert_y: bool = False
     deadband_mm: float = 0.0
-    max_display_mm: float = 5.0
+    # Guide-circle radius (mm of head motion). Soft response stays more
+    # sensitive near the origin and compresses toward the outer boundary.
+    max_display_mm: float = 15.0
+    # Absolute soft ceiling for the mapped display (mm). Defaults to 1.6×
+    # max_display_mm when omitted / null in YAML consumers.
+    boundary_mm: float | None = 24.0
+    # Characteristic distance for the tanh response; smaller = more
+    # center-sensitive. Defaults to ~0.35× max_display_mm when null.
+    response_mm: float | None = 5.0
 
 
 class WebConfig(BaseModel):

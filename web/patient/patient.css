@@ -2,7 +2,7 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0b0e12;
+  background: #080b10;
   cursor: none;
 }
 
@@ -15,8 +15,19 @@ html, body {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #555;
+  background: #666;
+  transition: background 0.25s ease, box-shadow 0.25s ease;
 }
-.state-dot.good { background: #3ecf6f; }
-.state-dot.degraded { background: #f0b429; }
-.state-dot.lost { background: #ef5350; }
+.state-dot.good { background: #45e887; box-shadow: 0 0 8px rgba(69, 232, 135, 0.45); }
+.state-dot.degraded { background: #ffc53d; box-shadow: 0 0 8px rgba(255, 197, 61, 0.4); }
+.state-dot.lost { background: #ff5c5c; box-shadow: 0 0 8px rgba(255, 92, 92, 0.4); }
+.state-dot.idle {
+  background: #7eb0e8;
+  box-shadow: 0 0 0 0 rgba(126, 176, 232, 0.5);
+  animation: idle-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes idle-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(126, 176, 232, 0.4); opacity: 0.8; }
+  50% { box-shadow: 0 0 0 8px rgba(126, 176, 232, 0); opacity: 1; }
+}

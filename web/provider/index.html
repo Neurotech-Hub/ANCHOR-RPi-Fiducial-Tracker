@@ -18,21 +18,47 @@
   </header>
 
   <main>
+    <aside class="metrics-pane" id="metricsPane">
+      <div class="metrics-head">
+        <span class="metrics-title">Live</span>
+        <button type="button" id="debugToggle" class="debug-toggle" title="Collapse metrics">‹</button>
+      </div>
+      <div class="metrics-body">
+        <div class="metric-group">
+          <div class="metric"><span>Markers</span><b id="markerCount">—</b></div>
+          <div class="metric"><span>Avg area</span><b id="markerAvgArea">—</b></div>
+          <div class="metric"><span>Avg circ</span><b id="markerAvgCirc">—</b></div>
+          <div class="metric"><span>RMS</span><b id="rms">—</b></div>
+          <div class="metric"><span>Confidence</span><b id="confidence">—</b></div>
+        </div>
+        <div class="metric-group">
+          <div class="metric"><span>X</span><b id="poseX">—</b></div>
+          <div class="metric"><span>Y</span><b id="poseY">—</b></div>
+          <div class="metric"><span>Z</span><b id="poseZ">—</b></div>
+          <div class="metric"><span>Roll</span><b id="poseRoll">—</b></div>
+          <div class="metric"><span>Pitch</span><b id="posePitch">—</b></div>
+          <div class="metric"><span>Yaw</span><b id="poseYaw">—</b></div>
+        </div>
+        <div class="metric-group motion-group">
+          <div class="metric big"><span>Motion</span><b id="motion">—</b></div>
+        </div>
+        <div id="debugPane" class="metric-group debug">
+          <div class="metric"><span>Raw X/Y/Z</span><b id="rawXYZ">—</b></div>
+          <div class="metric"><span>Raw R/P/Y</span><b id="rawRPY">—</b></div>
+          <div class="metric"><span>detect ms</span><b id="tDetect">—</b></div>
+          <div class="metric"><span>assoc ms</span><b id="tAssoc">—</b></div>
+          <div class="metric"><span>pose ms</span><b id="tPose">—</b></div>
+          <div class="metric"><span>total ms</span><b id="tTotal">—</b></div>
+          <div class="metric"><span>session</span><b id="sessionId">—</b></div>
+        </div>
+      </div>
+    </aside>
+
     <section class="video-pane">
       <div class="feeds-row">
         <div class="video-wrap" id="videoWrap">
           <img id="video" class="feed-frame" src="/stream/provider.mjpg" alt="camera preview" />
         </div>
-        <aside class="thresh-pane">
-          <div class="thresh-title">Threshold view</div>
-          <div class="thresh-media">
-            <img id="threshVideo" class="feed-frame" src="/stream/threshold.mjpg" alt="threshold preview" />
-          </div>
-          <label class="thresh-control">Threshold
-            <input type="range" id="threshold" min="0" max="255" />
-            <span id="thresholdVal"></span>
-          </label>
-        </aside>
       </div>
       <div class="v-split" id="vSplit" role="separator" aria-orientation="horizontal" aria-label="Resize video and charts" title="Drag to resize"></div>
       <div class="chart-pane">
@@ -52,73 +78,82 @@
         </div>
       </div>
     </section>
-
-    <aside class="metrics-pane">
-      <div class="metric-group">
-        <div class="metric"><span>Markers</span><b id="markerCount">—</b></div>
-        <div class="metric"><span>RMS</span><b id="rms">—</b></div>
-        <div class="metric"><span>Confidence</span><b id="confidence">—</b></div>
-      </div>
-      <div class="metric-group">
-        <div class="metric"><span>X</span><b id="poseX">—</b></div>
-        <div class="metric"><span>Y</span><b id="poseY">—</b></div>
-        <div class="metric"><span>Z</span><b id="poseZ">—</b></div>
-        <div class="metric"><span>Roll</span><b id="poseRoll">—</b></div>
-        <div class="metric"><span>Pitch</span><b id="posePitch">—</b></div>
-        <div class="metric"><span>Yaw</span><b id="poseYaw">—</b></div>
-      </div>
-      <div class="metric-group motion-group">
-        <div class="metric big"><span>Motion</span><b id="motion">—</b></div>
-      </div>
-      <div id="debugPane" class="metric-group debug">
-        <div class="metric"><span>Raw X/Y/Z</span><b id="rawXYZ">—</b></div>
-        <div class="metric"><span>Raw R/P/Y</span><b id="rawRPY">—</b></div>
-        <div class="metric"><span>detect ms</span><b id="tDetect">—</b></div>
-        <div class="metric"><span>assoc ms</span><b id="tAssoc">—</b></div>
-        <div class="metric"><span>pose ms</span><b id="tPose">—</b></div>
-        <div class="metric"><span>total ms</span><b id="tTotal">—</b></div>
-        <div class="metric"><span>session</span><b id="sessionId">—</b></div>
-      </div>
-    </aside>
   </main>
 
   <section id="setupPanel" class="setup-panel">
-    <div class="panel-block">
-      <h2>Environment</h2>
-      <label>Preset
-        <select id="environmentSelect"></select>
-      </label>
-      <button id="envSave" title="Overwrite selected preset with current settings">Save</button>
-      <button id="envSaveAs" title="Save current settings under a new name">Save as…</button>
-      <button id="envDelete" title="Delete selected preset">Delete</button>
+    <div class="setup-controls">
+      <div class="panel-block">
+        <h2>Environment</h2>
+        <div class="panel-row">
+          <div class="panel-fields">
+            <label>Preset
+              <select id="environmentSelect"></select>
+            </label>
+          </div>
+          <div class="panel-actions">
+            <button id="envSave" title="Overwrite selected preset with current settings">Save</button>
+            <button id="envSaveAs" title="Save current settings under a new name">Save as…</button>
+            <button id="envDelete" title="Delete selected preset">Delete</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel-block">
+        <h2>Camera</h2>
+        <div class="panel-row">
+          <div class="panel-fields">
+            <label id="fixtureSourceLabel" class="fixture-source hidden">Frame source
+              <select id="fixtureSource"></select>
+            </label>
+            <label>Exposure (µs)
+              <input type="number" id="exposure" min="10" max="1000000" step="100" />
+            </label>
+            <label>Gain
+              <input type="number" id="gain" min="1" max="64" step="0.5" />
+            </label>
+          </div>
+          <div class="panel-actions">
+            <span id="cameraLocked" class="locked-note hidden">locked during tracking</span>
+            <button id="applyCamera">Apply</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel-block">
+        <h2>Detector</h2>
+        <div class="panel-row">
+          <div class="panel-fields">
+            <label>Min area <input type="number" id="minArea" min="1" step="1" /></label>
+            <label>Max area <input type="number" id="maxArea" min="1" step="10" /></label>
+            <label>Min circularity <input type="number" id="minCirc" min="0" max="1" step="0.05" /></label>
+            <div id="markerStats" class="marker-stats">Area — · Circ —</div>
+          </div>
+          <div class="panel-actions">
+            <button id="applyDetector">Apply</button>
+          </div>
+        </div>
+      </div>
+      <div class="panel-block markers-block">
+        <h2>Markers <span id="acqStatus" class="acq-status"></span></h2>
+        <div class="panel-row">
+          <div class="panel-fields">
+            <div id="markerStatus" class="marker-status"></div>
+          </div>
+          <div class="panel-actions">
+            <button id="redetect">Re-detect</button>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="panel-block">
-      <h2>Camera</h2>
-      <label id="fixtureSourceLabel" class="fixture-source hidden">Frame source
-        <select id="fixtureSource"></select>
+
+    <aside class="thresh-pane" id="threshPane">
+      <div class="thresh-title">Threshold view</div>
+      <div class="thresh-media">
+        <img id="threshVideo" class="feed-frame" src="/stream/threshold.mjpg" alt="threshold preview" />
+      </div>
+      <label class="thresh-control">Threshold
+        <input type="range" id="threshold" min="0" max="255" />
+        <span id="thresholdVal"></span>
       </label>
-      <label>Exposure (µs)
-        <input type="number" id="exposure" min="10" max="1000000" step="100" />
-      </label>
-      <label>Gain
-        <input type="number" id="gain" min="1" max="64" step="0.5" />
-      </label>
-      <button id="applyCamera">Apply</button>
-      <span id="cameraLocked" class="locked-note hidden">locked during tracking</span>
-    </div>
-    <div class="panel-block">
-      <h2>Detector</h2>
-      <label>Min area <input type="number" id="minArea" min="1" step="1" /></label>
-      <label>Max area <input type="number" id="maxArea" min="1" step="10" /></label>
-      <label>Min circularity <input type="number" id="minCirc" min="0" max="1" step="0.05" /></label>
-      <button id="applyDetector">Apply</button>
-      <div id="markerStats" class="marker-stats">Area — · Circ —</div>
-    </div>
-    <div class="panel-block markers-block">
-      <h2>Markers <span id="acqStatus" class="acq-status"></span></h2>
-      <div id="markerStatus" class="marker-status"></div>
-      <button id="redetect">Re-detect</button>
-    </div>
+    </aside>
   </section>
 
   <footer>

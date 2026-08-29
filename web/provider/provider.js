@@ -341,14 +341,20 @@ function formatStat(stat, digits) {
 }
 
 function updateMarkerStats(stats) {
-  const node = el("markerStats");
+  const areaEl = el("markerAvgArea");
+  const circEl = el("markerAvgCirc");
+  const setupEl = el("markerStats");
   if (!stats || !stats.n) {
-    node.textContent = "Area — · Circ —";
+    if (areaEl) areaEl.textContent = "—";
+    if (circEl) circEl.textContent = "—";
+    if (setupEl) setupEl.textContent = "Area — · Circ —";
     return;
   }
   const area = formatStat(stats.area_px, 0);
   const circ = formatStat(stats.circularity, 3);
-  node.textContent = `Area ${area} px · Circ ${circ} (n=${stats.n})`;
+  if (areaEl) areaEl.textContent = `${area} px`;
+  if (circEl) circEl.textContent = circ;
+  if (setupEl) setupEl.textContent = `Area ${area} px · Circ ${circ} (n=${stats.n})`;
 }
 
 /* ---------------- marker status (read-only, auto-detected) ---------------- */
@@ -444,6 +450,26 @@ loadFixtureOptions();
 refreshStatus();
 setInterval(refreshStatus, 2000);
 refreshButtons();
+
+/* ---------------- left metrics rail collapse ---------------- */
+
+(function initMetricsCollapse() {
+  const pane = el("metricsPane");
+  const btn = el("debugToggle");
+  if (!pane || !btn) return;
+  const KEY = "anchor.provider.metricsCollapsed";
+  function apply(collapsed) {
+    pane.classList.toggle("collapsed", collapsed);
+    btn.textContent = collapsed ? "›" : "‹";
+    btn.title = collapsed ? "Expand metrics" : "Collapse metrics";
+  }
+  apply(localStorage.getItem(KEY) === "1");
+  btn.onclick = () => {
+    const next = !pane.classList.contains("collapsed");
+    apply(next);
+    localStorage.setItem(KEY, next ? "1" : "0");
+  };
+})();
 
 /* ---------------- video / chart vertical split ---------------- */
 

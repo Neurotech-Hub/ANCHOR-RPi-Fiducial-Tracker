@@ -20,7 +20,7 @@ def _mean_std(values: list[float], decimals: int) -> dict:
 
 
 def compute_marker_stats(observations: Iterable[MarkerObservation] | dict) -> dict:
-    """Mean ± sample std of area and circularity for associated markers.
+    """Mean ± sample std of size (equiv. diameter), area, and circularity.
 
     Only observations with an attached blob candidate contribute. Std is
     omitted (null) when fewer than two samples are available.
@@ -30,17 +30,20 @@ def compute_marker_stats(observations: Iterable[MarkerObservation] | dict) -> di
     else:
         obs_iter = observations
 
+    diameters: list[float] = []
     areas: list[float] = []
     circs: list[float] = []
     for obs in obs_iter:
         cand = getattr(obs, "candidate", None)
         if cand is None:
             continue
+        diameters.append(float(cand.equiv_diameter_px))
         areas.append(float(cand.area_px))
         circs.append(float(cand.circularity))
 
     return {
-        "n": len(areas),
+        "n": len(diameters),
+        "equiv_diameter_px": _mean_std(diameters, 1),
         "area_px": _mean_std(areas, 1),
         "circularity": _mean_std(circs, 3),
     }

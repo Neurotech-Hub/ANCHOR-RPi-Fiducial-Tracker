@@ -36,6 +36,8 @@ def _draw_wireframe(
     calibration: CameraCalibration,
     color: tuple[int, int, int],
     label: str | None = None,
+    *,
+    draw_ids: bool = True,
 ) -> None:
     """Project the full fiducial geometry from a pose and draw it: sphere
     outlines (radius from the projected physical diameter) joined by the
@@ -57,8 +59,9 @@ def _draw_wireframe(
         cv2.line(img, uv[a], uv[b], color, 2, cv2.LINE_AA)
     for marker_id, p in uv.items():
         cv2.circle(img, p, radius[marker_id], color, 2, cv2.LINE_AA)
-        cv2.putText(img, str(marker_id), (p[0] - radius[marker_id] - 16, p[1] + 6),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
+        if draw_ids:
+            cv2.putText(img, str(marker_id), (p[0] - radius[marker_id] - 16, p[1] + 6),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
     if label:
         anchor = min(uv.values(), key=lambda p: p[1])
         cv2.putText(img, label, (anchor[0] - 40, anchor[1] - 24),
@@ -85,7 +88,12 @@ def render_overlay(
     # the best live search hypothesis (watch the auto-detection converge).
     if headgear is not None and calibration is not None:
         if result.locked and result.pose_camera is not None and result.state in _WIRE_LOCKED_STATES:
-            _draw_wireframe(img, result.pose_camera, headgear, calibration, _COLOR_WIRE_LOCKED)
+            # IDs are drawn on observation blobs below — skip wireframe numbers
+            # so markers are not labeled twice.
+            _draw_wireframe(
+                img, result.pose_camera, headgear, calibration, _COLOR_WIRE_LOCKED,
+                draw_ids=False,
+            )
         elif result.search_pose is not None:
             conf = result.search_confidence
             label = f"auto-detect {conf:.2f}" if conf is not None else "auto-detect"

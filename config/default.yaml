@@ -103,11 +103,15 @@ feedback:
   reference_point_mm: [0.0, 0.0, -50.0]
   x_axis: [1.0, 0.0, 0.0]
   y_axis: [0.0, 1.0, 0.0]
-  mm_to_screen_scale: 20.0
+  mm_to_screen_scale: 18.0
   invert_x: false
   invert_y: false
   deadband_mm: 0.0
-  max_display_mm: 5.0
+  # Guide circle (mm of head motion). Response is more sensitive near the
+  # origin and soft-compresses toward boundary_mm.
+  max_display_mm: 15.0
+  boundary_mm: 24.0
+  response_mm: 5.0
 
 web:
   host: 0.0.0.0

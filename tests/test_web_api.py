@@ -54,7 +54,7 @@ def test_status_and_config(client):
     assert status["headgear"]["marker_ids"] == [1, 2, 3, 4, 5]
     assert "acquisition" in status and "markers" in status
     assert "marker_stats" in status
-    assert set(status["marker_stats"]) == {"n", "area_px", "circularity"}
+    assert set(status["marker_stats"]) == {"n", "equiv_diameter_px", "area_px", "circularity"}
 
     # Seeded camera defaults are always present for the provider UI.
     assert status["controls"]["exposure_us"] == 5000
@@ -218,7 +218,7 @@ def test_markers_endpoint(client):
     assert "candidates" in body
     assert "markers" in body
     assert "marker_stats" in body
-    assert set(body["marker_stats"]) == {"n", "area_px", "circularity"}
+    assert set(body["marker_stats"]) == {"n", "equiv_diameter_px", "area_px", "circularity"}
     assert set(body["acquisition"]) == {"locked", "confidence", "required"}
 
 
