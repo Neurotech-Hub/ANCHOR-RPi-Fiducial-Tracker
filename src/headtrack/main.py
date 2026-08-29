@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .camera.capture import create_frame_source
 from .config import ConfigStore, load_config
+from .environments import EnvironmentStore, boot_values
 from .models import CameraCalibration, HeadgearModel
 from .tracking.engine import TrackingEngine
 from .web.app import create_app
@@ -70,7 +71,9 @@ def main(argv: list[str] | None = None) -> int:
         log.error("startup failed: %s", e)
         return 1
 
-    app = create_app(engine, config_store)
+    boot = boot_values(config_store.config, engine.controls.snapshot())
+    env_store = EnvironmentStore(Path("var/environments"), boot)
+    app = create_app(engine, config_store, env_store)
     web_cfg = config_store.config.web
 
     import uvicorn

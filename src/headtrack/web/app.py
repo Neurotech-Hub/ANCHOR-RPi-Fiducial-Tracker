@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..config import ConfigStore
+from ..environments import EnvironmentStore, boot_values
 from ..tracking.engine import TrackingEngine
 from .routes import create_api_router, create_stream_router
 from .video import MjpegStreamer, render_overlay, render_threshold
@@ -21,8 +22,15 @@ if not WEB_ROOT.exists():  # non-editable install: fall back to CWD-relative
     WEB_ROOT = Path.cwd() / "web"
 
 
-def create_app(engine: TrackingEngine, config_store: ConfigStore) -> FastAPI:
+def create_app(
+    engine: TrackingEngine,
+    config_store: ConfigStore,
+    env_store: EnvironmentStore | None = None,
+) -> FastAPI:
     web_cfg = config_store.config.web
+    if env_store is None:
+        boot = boot_values(config_store.config, engine.controls.snapshot())
+        env_store = EnvironmentStore(Path("var/environments"), boot)
     streamer = MjpegStreamer(
         engine,
         fps=web_cfg.mjpeg_fps,
@@ -50,7 +58,7 @@ def create_app(engine: TrackingEngine, config_store: ConfigStore) -> FastAPI:
         engine.shutdown()
 
     app = FastAPI(title="Head Motion Tracker", lifespan=lifespan)
-    app.include_router(create_api_router(engine, config_store))
+    app.include_router(create_api_router(engine, config_store, env_store))
     app.include_router(create_stream_router(streamer, threshold_streamer))
 
     @app.websocket("/ws/tracking")

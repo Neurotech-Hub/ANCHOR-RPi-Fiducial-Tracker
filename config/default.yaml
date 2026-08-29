@@ -7,9 +7,10 @@ camera:
   width: 1920
   height: 1080
   fps: 30
-  # null = leave at camera default until provider locks values during SETUP
-  exposure_us: null
-  analogue_gain: null
+  # Seeded defaults so provider fields are always populated (matches synthetic).
+  # On picamera2 these disable AE and apply manual exposure/gain at startup.
+  exposure_us: 5000
+  analogue_gain: 4.0
   # Only used when source: file — glob of still frames to loop over
   file_pattern: "tests/fixtures/*.png"
 

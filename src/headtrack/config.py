@@ -16,8 +16,8 @@ class CameraConfig(BaseModel):
     width: int = 1920
     height: int = 1080
     fps: float = 30.0
-    exposure_us: int | None = None
-    analogue_gain: float | None = None
+    exposure_us: int | None = 5000
+    analogue_gain: float | None = 4.0
     file_pattern: str = "tests/fixtures/*.png"
 
 
