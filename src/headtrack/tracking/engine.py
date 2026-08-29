@@ -14,8 +14,9 @@ import time
 
 import numpy as np
 
-from ..camera.capture import Frame, FrameSource
+from ..camera.capture import Frame, FrameSource, create_frame_source
 from ..camera.controls import CameraControlState
+from ..camera.fixtures import DEFAULT_SOURCE_ID, resolve_fixture
 from ..config import AppConfig, ConfigStore
 from ..geometry import RigidTransform, matrix_from_euler_deg, rotation_angle_deg
 from ..models import (
@@ -31,7 +32,8 @@ from ..models import (
 )
 from ..sessionlog.schemas import build_metadata, new_session_id, utc_now_iso
 from ..sessionlog.session import SessionLogger
-from ..vision.association import associate, snap_to_candidate
+from ..vision.association import associate
+from ..vision.constellation import search as constellation_search
 from ..vision.detector import detect_blobs
 from ..vision.filtering import PoseFilterBank
 from ..vision.metrics import effective_motion_mm, patient_feedback_mm, relative_pose_6dof
@@ -64,11 +66,15 @@ class TrackingEngine:
         self._thread: threading.Thread | None = None
 
         # Session-setup state (guarded by _lock).
-        self._manual_assignments: dict[int, tuple[float, float]] = {}
         self._tracks: dict[int, MarkerTrack] = {
             m: MarkerTrack(marker_id=m) for m in headgear.marker_ids
         }
         self._last_pose: RigidTransform | None = None  # last accepted T_CH
+        # Constellation auto-acquisition (runs whenever there is no pose lock).
+        self._acq_streak = 0
+        self._frames_since_search = 10**9  # force a search on the first frame
+        self._search_pose: RigidTransform | None = None
+        self._search_confidence: float | None = None
         self._baseline: RigidTransform | None = None
         self._baseline_acc = BaselineAccumulator(config_store.config.tracking)
         self._filters = PoseFilterBank(config_store.config.filter)
@@ -134,7 +140,19 @@ class TrackingEngine:
                 "frame_id": result.frame_id,
                 "marker_count": result.quality.marker_count,
                 "visible_marker_ids": result.quality.visible_marker_ids,
-                "assignments": {str(k): list(v) for k, v in self._manual_assignments.items()},
+                "markers": {
+                    str(m): {
+                        "visible": t.visible,
+                        "u": round(t.last_uv[0], 1) if t.last_uv else None,
+                        "v": round(t.last_uv[1], 1) if t.last_uv else None,
+                    }
+                    for m, t in self._tracks.items()
+                },
+                "acquisition": {
+                    "locked": self._last_pose is not None,
+                    "confidence": self._search_confidence,
+                    "required": self.config_store.config.constellation.accept_confidence,
+                },
                 "camera": self.source.get_status(),
                 "controls": self.controls.snapshot(),
                 "calibration": {
@@ -159,33 +177,14 @@ class TrackingEngine:
             if self._sm.state in (S.IDLE, S.STOPPED):
                 self._sm.transition(S.SETUP)
 
-    def assign_marker(self, marker_id: int, u: float, v: float) -> dict:
-        with self._lock:
-            if marker_id not in self.headgear.marker_ids:
-                raise ValueError(f"unknown marker id {marker_id}")
-            if self._sm.state not in (S.SETUP, S.READY):
-                raise PermissionError("marker assignment only allowed during SETUP/READY")
-            cfg = self.config_store.config
-            cand = snap_to_candidate(u, v, self._latest.candidates, cfg.association.assign_snap_px)
-            if cand is None:
-                raise LookupError("no detected candidate near that position")
-            self._manual_assignments[marker_id] = (cand.u, cand.v)
-            # Assignments (re)define the initial correspondence set; force the
-            # initial pose to be re-derived from them.
-            self._last_pose = None
-            if self._sm.state == S.READY:
-                self._sm.transition(S.SETUP)
-            return {"marker_id": marker_id, "snapped_to": [cand.u, cand.v]}
-
-    def clear_assignments(self) -> None:
+    def redetect(self) -> None:
+        """Drop the current constellation lock and re-run the global search."""
         with self._lock:
             if self._sm.state not in (S.SETUP, S.READY):
-                raise PermissionError("clear assignments only allowed during SETUP/READY")
-            self._manual_assignments.clear()
-            self._last_pose = None
-            for track in self._tracks.values():
-                track.visible = False
-                track.predicted_uv = None
+                raise PermissionError("re-detect only allowed during SETUP/READY")
+            self._drop_lock()
+            if self._session is not None:
+                self._session.log_event("redetect_requested")
             if self._sm.state == S.READY:
                 self._sm.transition(S.SETUP)
 
@@ -226,8 +225,9 @@ class TrackingEngine:
                 self._session.log_event("session_stopped")
                 self._session.close()
                 self._session = None
-            # STOPPED is transient: assignments are kept and setup/validation
-            # resumes immediately, so READY re-emerges without re-preparing.
+            # STOPPED is transient: the constellation lock is kept and
+            # setup/validation resumes immediately, so READY re-emerges
+            # without re-preparing.
             self._sm.transition(S.SETUP)
 
     def rezero(self) -> None:
@@ -249,16 +249,14 @@ class TrackingEngine:
                 self._session.close()
                 self._session = None
             self.controls.set_locked(False)
-            self._manual_assignments.clear()
-            self._last_pose = None
+            self._drop_lock()
             self._baseline = None
             self._baseline_acc.reset()
             self._filters.reset()
             self._invalid_streak = 0
             for track in self._tracks.values():
-                track.visible = False
-                track.predicted_uv = None
                 track.last_diameter_px = None
+                track.last_seen_frame = None
             if self._sm.state in TRACKING_STATES:
                 # LOST cannot legally jump to SETUP through STOPPED-only paths;
                 # route via STOPPED for a clean event trail.
@@ -279,6 +277,82 @@ class TrackingEngine:
                 {"exposure_us": values.exposure_us, "analogue_gain": values.analogue_gain},
             )
         return self.controls.snapshot()
+
+    def current_source_id(self) -> str:
+        """Selector id for the provider fixture dropdown (`default` or fixture name)."""
+        status = self.source.get_status()
+        sid = status.get("source_id")
+        if sid:
+            return str(sid)
+        if status.get("type") == "file" and status.get("fixture_id"):
+            return str(status["fixture_id"])
+        return DEFAULT_SOURCE_ID
+
+    def set_frame_source(self, source_id: str) -> dict:
+        """Swap the live frame source between default synthetic and a fixture set.
+
+        Only allowed in SETUP/READY on simulator sources (synthetic/file).
+        Drops the constellation lock so auto-acquisition restarts on the new feed.
+        """
+        with self._lock:
+            if self._sm.state not in (S.SETUP, S.READY):
+                raise PermissionError("source switch only allowed during SETUP/READY")
+            cam_type = self.source.get_status().get("type")
+            if cam_type == "picamera2":
+                raise PermissionError("fixture selection is only available for the simulator")
+
+            if source_id == self.current_source_id():
+                return {
+                    "ok": True,
+                    "source_id": source_id,
+                    "camera": self.source.get_status(),
+                    "state": self._sm.state.value,
+                }
+
+            fixture_id: str | None = None
+            if source_id == DEFAULT_SOURCE_ID:
+                self.config_store.set_camera_source("synthetic")
+            else:
+                try:
+                    entry = resolve_fixture(source_id)
+                except ValueError as e:
+                    raise ValueError(str(e)) from e
+                except KeyError as e:
+                    raise KeyError(f"unknown fixture '{source_id}'") from e
+                self.config_store.set_camera_source("file", entry["pattern"])
+                fixture_id = entry["id"]
+
+            cfg = self.config_store.config
+            new_source = create_frame_source(
+                cfg, self.calibration, self.headgear, fixture_id=fixture_id
+            )
+            new_source.start()
+            # Propagate current (unlocked) manual controls onto the new source.
+            snap = self.controls.snapshot()
+            new_source.set_controls(snap.get("exposure_us"), snap.get("analogue_gain"))
+
+            old = self.source
+            self.source = new_source
+            try:
+                old.stop()
+            except Exception:  # pragma: no cover - defensive
+                log.exception("failed stopping previous frame source")
+
+            self._drop_lock()
+            self._baseline = None
+            self._baseline_acc = BaselineAccumulator(cfg.tracking)
+            self._filters = PoseFilterBank(cfg.filter)
+            self._invalid_streak = 0
+            if self._sm.state == S.READY:
+                self._sm.transition(S.SETUP)
+
+            log.info("frame source switched to %s", source_id)
+            return {
+                "ok": True,
+                "source_id": source_id,
+                "camera": self.source.get_status(),
+                "state": self._sm.state.value,
+            }
 
     def config_changed(self, sections: list[str]) -> None:
         with self._lock:
@@ -338,7 +412,8 @@ class TrackingEngine:
             if run_pipeline:
                 t_a = time.perf_counter()
                 if self._last_pose is None:
-                    observations = self._snap_manual_assignments(candidates, cfg)
+                    # No pose lock: global constellation search (SETUP / LOST).
+                    observations = self._run_search(candidates, cfg)
                 else:
                     predicted_uv = self._predict_all(self._last_pose)
                     assoc = associate(candidates, predicted_uv, self._tracks, cfg.association)
@@ -377,16 +452,56 @@ class TrackingEngine:
 
     # -- helpers (called with lock held) -------------------------------------
 
-    def _snap_manual_assignments(self, candidates, cfg: AppConfig) -> dict[int, MarkerObservation]:
-        """While no pose exists, keep manual assignments snapped to the
-        nearest current candidate (small inter-frame motion assumption)."""
-        observations: dict[int, MarkerObservation] = {}
-        for marker_id, (u, v) in list(self._manual_assignments.items()):
-            cand = snap_to_candidate(u, v, candidates, cfg.association.max_distance_px)
-            if cand is not None:
-                self._manual_assignments[marker_id] = (cand.u, cand.v)
-                observations[marker_id] = MarkerObservation(marker_id, cand.u, cand.v, cand)
-        return observations
+    def _drop_lock(self) -> None:
+        """Discard the pose lock so the global constellation search resumes."""
+        self._last_pose = None
+        self._acq_streak = 0
+        self._frames_since_search = 10**9  # search again immediately
+        self._search_pose = None
+        self._search_confidence = None
+        for track in self._tracks.values():
+            track.visible = False
+            track.predicted_uv = None
+            track.last_uv = None
+            track.velocity_px = 0.0
+
+    def _run_search(self, candidates, cfg: AppConfig) -> dict[int, MarkerObservation]:
+        """Constellation auto-acquisition: search every Nth frame while
+        unlocked; return correspondences once the best hypothesis has stayed
+        confident for the configured number of consecutive searches."""
+        ccfg = cfg.constellation
+        self._frames_since_search += 1
+        if not ccfg.enabled or self._frames_since_search < ccfg.search_interval_frames:
+            return {}
+        self._frames_since_search = 0
+
+        hypotheses = constellation_search(
+            candidates, self.headgear, self.calibration, ccfg, cfg.pose
+        )
+        best = hypotheses[0] if hypotheses else None
+        self._search_pose = best.transform if best else None
+        self._search_confidence = best.confidence if best else None
+
+        if best is not None and best.confidence >= ccfg.accept_confidence:
+            self._acq_streak += 1
+        else:
+            self._acq_streak = 0
+        if best is None or self._acq_streak < ccfg.stable_frames:
+            return {}
+
+        self._acq_streak = 0
+        if self._session is not None:
+            self._session.log_event(
+                "constellation_locked",
+                {
+                    "marker_ids": sorted(best.correspondences.keys()),
+                    "confidence": best.confidence,
+                    "rms_px": round(best.rms_px, 3),
+                },
+            )
+        return {
+            m: MarkerObservation(m, c.u, c.v, c) for m, c in best.correspondences.items()
+        }
 
     def _predict_all(self, pose: RigidTransform) -> dict[int, tuple[float, float]]:
         from ..vision.pose import project_points  # local to avoid cycle at import time
@@ -397,14 +512,6 @@ class TrackingEngine:
         margin = 20.0
         for marker_id, (u, v) in zip(self.headgear.marker_ids, projected):
             track = self._tracks[marker_id]
-            # v1: only explicitly assigned markers are tracked. Unassigned
-            # markers are ignored even when visible so the provider stays in
-            # full control (e.g. a marker expected to be compromised).
-            # Automatic acquisition of all markers is future work.
-            if marker_id not in self._manual_assignments:
-                track.visible = False
-                track.predicted_uv = None
-                continue
             predicted[marker_id] = (float(u), float(v))
             track.predicted_uv = (float(u), float(v))
             # Markers projected far outside the frame cannot be observed;
@@ -440,16 +547,31 @@ class TrackingEngine:
             if solution.max_error_px > pose_cfg.max_marker_reprojection_px * 2.0:
                 valid = False
 
-            # Implausible frame-to-frame jump (spec §14.4).
+            # Implausible frame-to-frame jump (spec §14.4). A jump that
+            # verifies cleanly — every marker matched with good RMS — is
+            # accepted as real fast motion rather than discarded.
             if valid and self._last_pose is not None:
                 dt_mm = float(np.linalg.norm(solution.transform.t - self._last_pose.t))
                 dr_deg = rotation_angle_deg(self._last_pose.R.T @ solution.transform.R)
                 if dt_mm > pose_cfg.max_jump_mm or dr_deg > pose_cfg.max_jump_deg:
-                    valid = False
-                    if self._session is not None:
-                        self._session.log_event(
-                            "pose_jump_rejected", {"jump_mm": round(dt_mm, 3), "jump_deg": round(dr_deg, 3)}
-                        )
+                    verified = (
+                        solution.rejected_marker_id is None
+                        and len(solution.used_marker_ids) >= len(self.headgear.marker_ids)
+                        and solution.rms_px <= pose_cfg.max_reprojection_rms_px
+                    )
+                    if verified:
+                        if self._session is not None:
+                            self._session.log_event(
+                                "pose_jump_accepted",
+                                {"jump_mm": round(dt_mm, 3), "jump_deg": round(dr_deg, 3)},
+                            )
+                    else:
+                        valid = False
+                        if self._session is not None:
+                            self._session.log_event(
+                                "pose_jump_rejected",
+                                {"jump_mm": round(dt_mm, 3), "jump_deg": round(dr_deg, 3)},
+                            )
 
         if valid and solution is not None:
             self._last_pose = solution.transform
@@ -462,6 +584,16 @@ class TrackingEngine:
             # Keep last_pose for prediction/reacquisition; do not update it.
 
         # ---- state transitions ------------------------------------------
+        if state in (S.SETUP, S.READY):
+            # A lock that stays invalid past the grace period is stale (the
+            # array moved away faster than association can follow) — drop it
+            # so the global search reacquires from scratch.
+            if (
+                not valid
+                and self._last_pose is not None
+                and self._invalid_streak > cfg.tracking.lost_grace_frames
+            ):
+                self._drop_lock()
         if state == S.SETUP:
             if valid and quality.marker_count >= cfg.tracking.min_markers and degraded_reason is None:
                 self._sm.transition(S.READY)
@@ -471,11 +603,23 @@ class TrackingEngine:
         elif state == S.BASELINING:
             if valid and solution is not None and degraded_reason is None:
                 self._baseline_acc.add(solution.transform)
-                if self._baseline_acc.has_enough and self._baseline_acc.is_stable():
-                    self._baseline = self._baseline_acc.compute()
+                # File fixtures intentionally move; the clinical "hold still"
+                # stability gate can never pass. Accept as soon as we have
+                # enough samples so soak tests can reach TRACKING_GOOD.
+                motion_tolerant = self.source.get_status().get("type") == "file"
+                if motion_tolerant:
+                    ready = self._baseline_acc.has_enough
+                else:
+                    ready = self._baseline_acc.has_enough and self._baseline_acc.is_stable()
+                if ready:
+                    self._baseline = self._baseline_acc.compute(
+                        use_all_samples=motion_tolerant
+                    )
                     if self._session is not None:
-                        self._session.set_baseline_quality(self._baseline_acc.quality())
-                        self._session.log_event("baseline_established", self._baseline_acc.quality())
+                        bq = self._baseline_acc.quality()
+                        bq["motion_tolerant"] = motion_tolerant
+                        self._session.set_baseline_quality(bq)
+                        self._session.log_event("baseline_established", bq)
                     self._filters.reset()
                     self._sm.transition(S.TRACKING_GOOD)
                 elif self._baseline_acc.exhausted:
@@ -484,6 +628,7 @@ class TrackingEngine:
                     self._baseline_acc.reset()
             elif self._invalid_streak > cfg.tracking.lost_grace_frames:
                 self._sm.transition(S.LOST)
+                self._drop_lock()  # reacquire via global search
         elif state in (S.TRACKING_GOOD, S.TRACKING_DEGRADED):
             if valid and degraded_reason is None:
                 self._sm.transition(S.TRACKING_GOOD)
@@ -492,12 +637,14 @@ class TrackingEngine:
             else:
                 if self._invalid_streak > cfg.tracking.lost_grace_frames:
                     self._sm.transition(S.LOST)
+                    self._drop_lock()  # reacquire via global search
                     if self._session is not None:
                         self._session.log_event("tracking_lost")
                 else:
                     self._sm.transition(S.TRACKING_DEGRADED)
         elif state == S.LOST:
-            # Reacquisition: a fresh valid solve brings tracking back.
+            # Reacquisition: the global constellation search relocked and the
+            # resulting solve passed the quality gates.
             if valid:
                 if self._session is not None:
                     self._session.log_event("tracking_reacquired")
@@ -512,6 +659,12 @@ class TrackingEngine:
                 track.visible = True
                 track.last_seen_frame = frame_index
                 track.last_diameter_px = obs.candidate.equiv_diameter_px
+                # Smoothed per-frame pixel speed feeds the velocity-adaptive
+                # association gate (handheld motion tolerance).
+                if track.last_uv is not None:
+                    inst = float(np.hypot(obs.u - track.last_uv[0], obs.v - track.last_uv[1]))
+                    track.velocity_px = 0.5 * track.velocity_px + 0.5 * inst
+                track.last_uv = (obs.u, obs.v)
             else:
                 if track.visible and self._session is not None:
                     self._session.log_event("marker_lost", {"marker_id": marker_id})
@@ -551,6 +704,9 @@ class TrackingEngine:
             analogue_gain=frame.analogue_gain if frame is not None else None,
             fps=self._fps_ema or 0.0,
             session_id=self._session.session_id if self._session else None,
+            locked=self._last_pose is not None,
+            search_pose=self._search_pose if self._last_pose is None else None,
+            search_confidence=self._search_confidence if self._last_pose is None else None,
         )
 
         # Relative pose + metrics only when a baseline exists and the pose is

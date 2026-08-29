@@ -1,11 +1,12 @@
-"""End-to-end engine test against the synthetic camera: the full provider
-workflow (setup -> assign -> ready -> baseline -> tracking -> stop) without
-hardware, including session log output."""
+"""End-to-end engine tests against the synthetic camera: the full provider
+workflow (auto-acquisition -> ready -> baseline -> tracking -> stop) without
+hardware, including LOST recovery anywhere in the frame and session logs."""
 
 import csv
 import json
 import time
 
+import numpy as np
 import pytest
 
 from headtrack.camera.capture import SyntheticSource
@@ -17,6 +18,8 @@ from headtrack.vision.pose import project_points
 from synthetic import make_headgear
 
 W, H, FPS = 1280, 720, 60.0
+
+TRACKING = (TrackingState.TRACKING_GOOD, TrackingState.TRACKING_DEGRADED)
 
 
 def wait_for(predicate, timeout_s=10.0, interval_s=0.02):
@@ -52,30 +55,32 @@ def engine(tmp_path):
 def test_full_session_workflow(engine, tmp_path):
     source: SyntheticSource = engine.source
 
-    # 1. Detection runs even in IDLE; all five blobs visible.
+    # 1. Detection runs immediately; all five blobs visible.
     assert wait_for(lambda: len(engine.latest()[1].candidates) == 5), "blobs not detected"
 
-    # 2. Enter SETUP and assign four markers using ground-truth projections
-    #    (clicks land a few px off; snapping must absorb that).
-    engine.prepare()
-    truth_pose = source.current_pose()
-    projected = project_points(engine.headgear.points_mm, truth_pose, engine.calibration)
-    for marker_id, (u, v) in list(zip(engine.headgear.marker_ids, projected))[:4]:
-        result = engine.assign_marker(marker_id, float(u) + 5.0, float(v) - 4.0)
-        assert result["marker_id"] == marker_id
-
-    # 3. Initial pose solves from the manual assignments -> READY. The
-    #    unassigned fifth marker must stay untracked even though it is
-    #    visible: the provider has full explicit control over the marker
-    #    set (auto-acquisition is future work).
-    assert wait_for(lambda: engine.latest()[1].state == TrackingState.READY), (
-        f"never reached READY: {engine.latest()[1].state}"
+    # 2. Zero-click acquisition: the constellation search locks the
+    #    correspondences automatically and READY emerges on its own.
+    assert wait_for(lambda: engine.status()["state"] == "READY"), (
+        f"auto-acquisition never reached READY: {engine.status()['state']}"
     )
-    assert wait_for(lambda: engine.latest()[1].quality.marker_count == 4)
-    time.sleep(0.3)
+    assert engine.status()["acquisition"]["locked"]
+    assert wait_for(lambda: engine.latest()[1].quality.marker_count == 5)
+
+    # 3. The lock must be geometrically correct: every observation sits on
+    #    the ground-truth projection of its marker.
+    truth = {
+        m: (float(u), float(v))
+        for m, (u, v) in zip(
+            engine.headgear.marker_ids,
+            project_points(engine.headgear.points_mm, source.current_pose(), engine.calibration),
+        )
+    }
     result = engine.latest()[1]
-    assert result.quality.marker_count == 4
-    assert 5 not in result.quality.visible_marker_ids, "unassigned marker must not be auto-acquired"
+    for marker_id, obs in result.observations.items():
+        tu, tv = truth[marker_id]
+        assert abs(obs.u - tu) < 3.0 and abs(obs.v - tv) < 3.0, (
+            f"marker {marker_id} locked onto the wrong blob"
+        )
 
     # 4. Start tracking: baseline then TRACKING_GOOD.
     session_id = engine.start_tracking()
@@ -105,11 +110,11 @@ def test_full_session_workflow(engine, tmp_path):
     assert wait_for(lambda: engine.latest()[1].state == TrackingState.TRACKING_GOOD, 15.0)
 
     # 7. Stop: session closed with CSV rows, metadata, and events on disk.
-    #    STOPPED is transient — assignments are retained and validation resumes,
-    #    so READY re-emerges without an explicit prepare step.
+    #    STOPPED is transient — the constellation lock is retained and
+    #    validation resumes, so READY re-emerges without any provider action.
     engine.stop_tracking()
     assert engine.status()["state"] in ("SETUP", "READY")
-    assert engine.status()["assignments"], "assignments must survive a stop"
+    assert engine.status()["acquisition"]["locked"], "lock must survive a stop"
     assert wait_for(lambda: engine.status()["state"] == "READY"), "READY did not re-emerge after stop"
 
     session_dir = tmp_path / "sessions" / session_id
@@ -136,24 +141,98 @@ def test_full_session_workflow(engine, tmp_path):
     assert "session_stopped" in types
 
 
-def test_reset_returns_to_setup(engine):
-    engine.prepare()
-    engine.reset()
-    assert engine.latest()[1].state in (TrackingState.SETUP, TrackingState.IDLE) or wait_for(
-        lambda: engine.status()["state"] == "SETUP"
+def test_lost_then_reacquires_elsewhere(engine):
+    """Occlude the array, move it to a different frame position, and let it
+    reappear: the global constellation re-search must reacquire it there."""
+    source: SyntheticSource = engine.source
+    assert wait_for(lambda: engine.status()["state"] == "READY")
+    engine.start_tracking()
+    assert wait_for(lambda: engine.latest()[1].state == TrackingState.TRACKING_GOOD, 15.0)
+
+    source.blackout = True
+    assert wait_for(lambda: engine.latest()[1].state == TrackingState.LOST, 5.0), (
+        "occlusion never produced LOST"
     )
-    assert engine.status()["assignments"] == {}
+    assert not engine.status()["acquisition"]["locked"], "LOST must drop the lock"
+
+    # Reappear ~150 px away (90 mm lateral + 50 mm vertical at 600 mm).
+    source.shift_mm = np.array([90.0, 50.0, 0.0])
+    source.blackout = False
+    assert wait_for(lambda: engine.latest()[1].state in TRACKING, 10.0), (
+        f"never reacquired after moving: {engine.latest()[1].state}"
+    )
+    engine.stop_tracking()
+
+
+def test_verified_jump_accepted_as_real_motion(engine):
+    """A per-frame jump beyond max_jump_mm that verifies cleanly (all markers
+    matched, good RMS) is accepted as real fast motion, not discarded."""
+    source: SyntheticSource = engine.source
+    assert wait_for(lambda: engine.status()["state"] == "READY")
+    engine.start_tracking()
+    assert wait_for(lambda: engine.latest()[1].state == TrackingState.TRACKING_GOOD, 15.0)
+
+    # 40 mm toward the camera in a single frame (max_jump_mm is 30).
+    source.shift_mm = np.array([0.0, 0.0, -40.0])
+
+    def jump_measured():
+        r = engine.latest()[1]
+        return (
+            r.state in TRACKING
+            and r.raw_pose is not None
+            and abs(abs(r.raw_pose.z_mm) - 40.0) < 3.0
+        )
+
+    assert wait_for(jump_measured, 5.0), (
+        f"jump not accepted: state={engine.latest()[1].state} "
+        f"raw={engine.latest()[1].raw_pose}"
+    )
+    assert engine.latest()[1].state != TrackingState.LOST
+    engine.stop_tracking()
+
+
+def test_tracks_through_continuous_motion(engine):
+    """Handheld-scale continuous motion stays tracked (velocity-adaptive
+    gates) — the tracker must not fall to LOST."""
+    source: SyntheticSource = engine.source
+    assert wait_for(lambda: engine.status()["state"] == "READY")
+    engine.start_tracking()
+    assert wait_for(lambda: engine.latest()[1].state == TrackingState.TRACKING_GOOD, 15.0)
+
+    # Switch on continuous motion (baseline was taken while still).
+    source._amp_t = 10.0
+    source._amp_r = 3.0
+
+    saw_motion = False
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        r = engine.latest()[1]
+        assert r.state != TrackingState.LOST, "continuous motion must not cause LOST"
+        if r.effective_motion_mm is not None and r.effective_motion_mm > 3.0:
+            saw_motion = True
+        time.sleep(0.02)
+    assert saw_motion, "motion never reflected in the metrics"
+    assert engine.latest()[1].state in TRACKING
+    engine.stop_tracking()
+
+
+def test_reset_returns_to_setup(engine):
+    assert wait_for(lambda: engine.status()["state"] == "READY")
+    engine.reset()
+    # Reset drops the lock; the search then relocks automatically.
+    assert engine.status()["state"] in ("SETUP", "READY")
+    assert wait_for(lambda: engine.status()["state"] == "READY"), "did not relock after reset"
+
+
+def test_redetect_drops_lock_and_relocks(engine):
+    assert wait_for(lambda: engine.status()["state"] == "READY")
+    engine.redetect()
+    assert engine.status()["state"] in ("SETUP", "READY")
+    assert wait_for(lambda: engine.status()["state"] == "READY"), "did not relock after redetect"
 
 
 def test_camera_controls_locked_during_tracking(engine):
-    source: SyntheticSource = engine.source
-    assert wait_for(lambda: len(engine.latest()[1].candidates) == 5)
-    engine.prepare()
-    truth_pose = source.current_pose()
-    projected = project_points(engine.headgear.points_mm, truth_pose, engine.calibration)
-    for marker_id, (u, v) in list(zip(engine.headgear.marker_ids, projected))[:4]:
-        engine.assign_marker(marker_id, float(u), float(v))
-    assert wait_for(lambda: engine.latest()[1].state == TrackingState.READY)
+    assert wait_for(lambda: engine.status()["state"] == "READY")
 
     engine.set_camera_controls(6000, 4.0)  # allowed before tracking
     engine.start_tracking()

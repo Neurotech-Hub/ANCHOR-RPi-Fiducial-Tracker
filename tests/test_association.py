@@ -3,7 +3,7 @@ gating, reacquisition, and merged-blob ambiguity."""
 
 from headtrack.config import AssociationConfig
 from headtrack.models import MarkerTrack
-from headtrack.vision.association import associate, snap_to_candidate
+from headtrack.vision.association import associate
 from headtrack.vision.pose import project_points
 
 from synthetic import SyntheticScene
@@ -101,14 +101,32 @@ def test_size_gate_rejects_radius_change():
     assert 1 not in result.observations
 
 
-def test_snap_to_candidate():
+def test_velocity_adaptive_gate():
+    """A fast-moving marker widens its own association gate (handheld motion):
+    the same offset is rejected for a static track but accepted for one with
+    recent pixel velocity, and the widening is capped at max_gate_factor."""
     scene = SyntheticScene()
     pose = scene.pose()
-    candidates = scene.candidates(pose)
-    truth = scene.project(pose)
-    u, v = truth[3]
-    cand = snap_to_candidate(u + 10.0, v - 8.0, candidates, max_distance_px=60.0)
-    assert cand is not None
-    assert abs(cand.u - u) < 1.0 and abs(cand.v - v) < 1.0
-    # A click far from every blob snaps to nothing.
-    assert snap_to_candidate(10.0, 10.0, candidates, max_distance_px=60.0) is None
+    predicted = predicted_for(scene, pose)
+    cfg = AssociationConfig()  # base gate 80 px
+
+    # Blob 150 px away from marker 1's prediction (others dropped out).
+    off = (predicted[1][0] + 150.0, predicted[1][1])
+    candidates = scene.candidates(pose, dropout={1, 2, 3, 4, 5}, extra=[off])
+
+    static_tracks = empty_tracks(scene)
+    result = associate(candidates, {1: predicted[1]}, static_tracks, cfg)
+    assert 1 not in result.observations, "150 px offset must fail the base gate"
+
+    moving_tracks = empty_tracks(scene)
+    moving_tracks[1].velocity_px = 100.0  # gate -> min(2.5*100, 4*80) = 250 px
+    result = associate(candidates, {1: predicted[1]}, moving_tracks, cfg)
+    assert 1 in result.observations, "velocity must widen the gate"
+
+    # The widening is capped: even extreme velocity cannot open the gate
+    # beyond max_gate_factor * max_distance_px (= 320 px).
+    far = (predicted[1][0] + 400.0, predicted[1][1])
+    candidates = scene.candidates(pose, dropout={1, 2, 3, 4, 5}, extra=[far])
+    moving_tracks[1].velocity_px = 10000.0
+    result = associate(candidates, {1: predicted[1]}, moving_tracks, cfg)
+    assert 1 not in result.observations, "gate widening must be capped"

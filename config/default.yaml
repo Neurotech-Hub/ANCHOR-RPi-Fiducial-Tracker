@@ -34,10 +34,12 @@ detector:
   max_candidates: 30
 
 association:
-  max_distance_px: 40.0
+  # Base per-marker association gate; the effective gate grows with recent
+  # pixel velocity (handheld motion) up to max_gate_factor * max_distance_px
+  max_distance_px: 80.0
+  velocity_gain: 2.5
+  max_gate_factor: 4.0
   max_radius_change_fraction: 0.5
-  # Radius (px) used to snap provider assignment clicks to a candidate
-  assign_snap_px: 60.0
 
 pose:
   # Bring-up values sized for an UNCALIBRATED camera (nominal intrinsics
@@ -49,8 +51,25 @@ pose:
   # the 4-point re-solve improves RMS by at least the given fraction
   outlier_residual_px: 6.0
   outlier_improvement_fraction: 0.5
-  max_jump_mm: 10.0
-  max_jump_deg: 5.0
+  # Per-frame motion limit; a larger jump is still accepted when it verifies
+  # cleanly (all markers matched with good RMS) — real fast motion
+  max_jump_mm: 30.0
+  max_jump_deg: 15.0
+
+constellation:
+  # Global correspondence search: auto-detects the marker constellation
+  # anywhere in the frame (runs while unlocked — SETUP and LOST)
+  enabled: true
+  max_candidates: 10        # brightest blobs fed to the search
+  min_matched: 4            # markers a hypothesis must explain
+  match_gate_px: 25.0       # projection-to-candidate match radius
+  accept_rms_px: 5.0        # hypotheses above this RMS are discarded
+  accept_confidence: 0.8    # lock threshold
+  stable_frames: 3          # consecutive confident searches required to lock
+  max_rotation_deg: 120.0   # allowed tilt from camera-facing orientation
+  search_interval_frames: 3 # run every Nth frame while unlocked
+  min_distance_mm: 200.0    # working-distance range used for search pruning
+  max_distance_mm: 2000.0
 
 tracking:
   min_markers: 4

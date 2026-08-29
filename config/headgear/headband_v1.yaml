@@ -41,5 +41,12 @@ markers:
     position: [65.0, -50.0, 10.0]
   - id: 5
     position: [0.0, 0.0, 50.0]
+# Wireframe edges drawn in the provider overlay (the physical X-frame:
+# center sphere F5 connected to each corner sphere)
+skeleton:
+  - [5, 1]
+  - [5, 2]
+  - [5, 3]
+  - [5, 4]
 feedback_reference_point: [0.0, 0.0, -50.0]
 motion_envelope_radius_mm: 100.0

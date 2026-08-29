@@ -73,6 +73,8 @@ class MarkerTrack:
     marker_id: int
     last_diameter_px: float | None = None
     last_seen_frame: int | None = None
+    last_uv: tuple[float, float] | None = None
+    velocity_px: float = 0.0  # smoothed per-frame pixel speed
     predicted_uv: tuple[float, float] | None = None
     visible: bool = False
 
@@ -142,6 +144,10 @@ class TrackingResult:
     timing: FrameTiming = field(default_factory=FrameTiming)
     fps: float = 0.0
     session_id: str | None = None
+    # Auto-detection (constellation search) status while unlocked
+    locked: bool = False
+    search_pose: RigidTransform | None = None  # best hypothesis T_CH
+    search_confidence: float | None = None
 
 
 class CalibrationError(RuntimeError):
@@ -234,6 +240,8 @@ class HeadgearModel:
     points_mm: np.ndarray  # (N, 3), row i corresponds to marker_ids[i]
     feedback_reference_point: np.ndarray  # (3,)
     motion_envelope_radius_mm: float
+    marker_diameter_mm: float = 15.0
+    skeleton: list[tuple[int, int]] = field(default_factory=list)
     source_path: str | None = None
     checksum: str | None = None
 
@@ -242,6 +250,17 @@ class HeadgearModel:
 
     def points_for(self, marker_ids: list[int]) -> np.ndarray:
         return np.array([self.point_for(m) for m in marker_ids])
+
+    def skeleton_edges(self) -> list[tuple[int, int]]:
+        """Wireframe edges for overlays. Defaults to a star from the marker
+        nearest the constellation centroid when the file defines none."""
+        if self.skeleton:
+            return self.skeleton
+        centroid = self.points_mm.mean(axis=0)
+        center = self.marker_ids[
+            int(np.argmin(np.linalg.norm(self.points_mm - centroid, axis=1)))
+        ]
+        return [(center, m) for m in self.marker_ids if m != center]
 
     @staticmethod
     def load(path: str | Path) -> "HeadgearModel":
@@ -261,10 +280,17 @@ class HeadgearModel:
             pts.append([float(v) for v in pos])
         if len(set(ids)) != len(ids):
             raise HeadgearError("duplicate marker ids in headgear file")
+        skeleton: list[tuple[int, int]] = []
+        for edge in data.get("skeleton", []) or []:
+            if len(edge) != 2 or edge[0] not in ids or edge[1] not in ids:
+                raise HeadgearError(f"skeleton edge {edge} references unknown marker ids")
+            skeleton.append((int(edge[0]), int(edge[1])))
         return HeadgearModel(
             name=data.get("name", path.stem),
             marker_ids=ids,
             points_mm=np.asarray(pts, dtype=np.float64),
+            marker_diameter_mm=float(data.get("marker_diameter_mm", 15.0)),
+            skeleton=skeleton,
             feedback_reference_point=np.asarray(
                 data.get("feedback_reference_point", [0.0, 0.0, -50.0]), dtype=np.float64
             ),

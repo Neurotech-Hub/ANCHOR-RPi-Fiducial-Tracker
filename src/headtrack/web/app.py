@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from ..config import ConfigStore
 from ..tracking.engine import TrackingEngine
 from .routes import create_api_router, create_stream_router
-from .video import MjpegStreamer, render_threshold
+from .video import MjpegStreamer, render_overlay, render_threshold
 from .websocket import TrackingBroadcaster
 
 # src/headtrack/web/app.py -> parents[3] is the repo root in the src layout.
@@ -23,7 +23,14 @@ if not WEB_ROOT.exists():  # non-editable install: fall back to CWD-relative
 
 def create_app(engine: TrackingEngine, config_store: ConfigStore) -> FastAPI:
     web_cfg = config_store.config.web
-    streamer = MjpegStreamer(engine, fps=web_cfg.mjpeg_fps, quality=web_cfg.mjpeg_quality)
+    streamer = MjpegStreamer(
+        engine,
+        fps=web_cfg.mjpeg_fps,
+        quality=web_cfg.mjpeg_quality,
+        render=lambda gray, result: render_overlay(
+            gray, result, engine.headgear, engine.calibration
+        ),
+    )
     # Small binary preview for threshold tuning: reduced rate/quality and
     # half resolution keep the extra stream cheap on the Pi.
     threshold_streamer = MjpegStreamer(

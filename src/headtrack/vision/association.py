@@ -23,6 +23,15 @@ class AssociationResult:
         return len(self.observations)
 
 
+def _gate_px(track: MarkerTrack | None, cfg: AssociationConfig) -> float:
+    """Velocity-adaptive association gate: the base gate widens with the
+    marker's recent pixel speed so handheld-scale motion stays associated."""
+    gate = cfg.max_distance_px
+    if track is not None and track.velocity_px > 0.0:
+        gate = max(gate, cfg.velocity_gain * track.velocity_px)
+    return min(gate, cfg.max_distance_px * cfg.max_gate_factor)
+
+
 def _gated_cost(
     candidate: BlobCandidate,
     predicted: tuple[float, float],
@@ -33,7 +42,7 @@ def _gated_cost(
     du = candidate.u - predicted[0]
     dv = candidate.v - predicted[1]
     dist = (du * du + dv * dv) ** 0.5
-    if dist > cfg.max_distance_px:
+    if dist > _gate_px(track, cfg):
         return None
     cost = dist
     if track is not None and track.last_diameter_px:
@@ -96,17 +105,3 @@ def associate(
             marker_id=marker_id, u=cand.u, v=cand.v, candidate=cand
         )
     return result
-
-
-def snap_to_candidate(
-    u: float, v: float, candidates: list[BlobCandidate], max_distance_px: float
-) -> BlobCandidate | None:
-    """Snap a provider click to the nearest detected candidate (spec §12.2)."""
-    best: BlobCandidate | None = None
-    best_dist = max_distance_px
-    for cand in candidates:
-        dist = ((cand.u - u) ** 2 + (cand.v - v) ** 2) ** 0.5
-        if dist <= best_dist:
-            best = cand
-            best_dist = dist
-    return best

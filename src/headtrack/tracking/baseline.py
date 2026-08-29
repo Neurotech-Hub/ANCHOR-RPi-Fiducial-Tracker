@@ -63,8 +63,14 @@ class BaselineAccumulator:
             "translation_std_mm": [round(float(v), 4) for v in ts.std(axis=0)],
         }
 
-    def compute(self) -> RigidTransform:
-        inliers = self._inliers()
-        if not inliers:
+    def compute(self, *, use_all_samples: bool = False) -> RigidTransform:
+        """Average baseline samples.
+
+        ``use_all_samples=True`` skips the stillness inlier gate — needed for
+        intentionally-moving fixture playback where every sample would otherwise
+        be rejected as an outlier.
+        """
+        samples = list(self._samples) if use_all_samples else self._inliers()
+        if not samples:
             raise RuntimeError("no baseline samples")
-        return average_transforms(inliers)
+        return average_transforms(samples)

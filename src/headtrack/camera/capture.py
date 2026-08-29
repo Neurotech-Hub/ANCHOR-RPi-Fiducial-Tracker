@@ -212,6 +212,10 @@ class SyntheticSource(_PacedSource):
         # +Z (anterior) toward the camera.
         self._base = RigidTransform(matrix_from_euler_deg(0.0, 180.0, 0.0), np.array([0.0, 0.0, camera_distance_mm]))
         self._t0 = time.monotonic()
+        # Test hooks: render empty frames (occlusion) / shift the whole array
+        # in the camera frame (reappear elsewhere) to exercise LOST recovery.
+        self.blackout = False
+        self.shift_mm = np.zeros(3)
 
     def current_pose(self, now: float | None = None) -> RigidTransform:
         """T_CH at time `now` — exposed so tests can verify recovery."""
@@ -233,11 +237,21 @@ class SyntheticSource(_PacedSource):
             ),
         )
         # Offset is a motion of the head expressed in the headgear frame.
-        return self._base.compose(offset)
+        pose = self._base.compose(offset)
+        return RigidTransform(pose.R, pose.t + self.shift_mm)
 
     def get_frame(self) -> Frame:
         cv2 = self._cv2
         now = self._pace()
+        if self.blackout:
+            img = np.zeros((self._height, self._width), dtype=np.uint8)
+            return Frame(
+                gray=img,
+                monotonic_s=now,
+                frame_index=self._frame_index,
+                exposure_us=self.exposure_us,
+                analogue_gain=self.analogue_gain,
+            )
         pose = self.current_pose(now)
         pts_cam = pose.apply(self._headgear.points_mm)
         k = self._calib.camera_matrix
@@ -266,23 +280,60 @@ class SyntheticSource(_PacedSource):
             "camera_model": "synthetic",
             "resolution": [self._width, self._height],
             "target_fps": self._fps,
+            "fixture_id": None,
+            "source_id": "default",
         }
 
 
-class FileSource(_PacedSource):
-    """Loops over still-frame fixtures at the configured rate."""
+def _pingpong_index(frame_index_1based: int, n: int) -> int:
+    """Map a 1-based frame counter onto 0..n-1..1 (no duplicated endpoints)."""
+    if n <= 1:
+        return 0
+    cycle = 2 * (n - 1)
+    pos = (frame_index_1based - 1) % cycle
+    if pos < n:
+        return pos
+    return cycle - pos
 
-    def __init__(self, pattern: str, fps: float, width: int, height: int):
+
+class FileSource(_PacedSource):
+    """Plays still-frame fixtures at the configured rate.
+
+    ``playback="loop"`` wraps 0..N-1 forever (pose may jump at the seam).
+    ``playback="pingpong"`` walks forward then reverse so position is
+    continuous at both turnarounds — preferred for fixture soak tests.
+    """
+
+    def __init__(
+        self,
+        pattern: str,
+        fps: float,
+        width: int,
+        height: int,
+        *,
+        playback: str = "pingpong",
+        fixture_id: str | None = None,
+    ):
         super().__init__(fps)
         import cv2  # noqa: PLC0415
 
+        if playback not in ("loop", "pingpong"):
+            raise ValueError(f"unknown file playback mode '{playback}'")
         self._cv2 = cv2
         self._paths = sorted(glob.glob(pattern))
         if not self._paths:
             raise RuntimeError(f"file source: no images match pattern '{pattern}'")
         self._width = width
         self._height = height
+        self._playback = playback
+        self._fixture_id = fixture_id
         self._cache: dict[str, np.ndarray] = {}
+
+    def _index_for_frame(self) -> int:
+        n = len(self._paths)
+        if self._playback == "pingpong":
+            return _pingpong_index(self._frame_index, n)
+        return (self._frame_index - 1) % n
 
     def _load(self, path: str) -> np.ndarray:
         if path not in self._cache:
@@ -296,7 +347,7 @@ class FileSource(_PacedSource):
 
     def get_frame(self) -> Frame:
         now = self._pace()
-        path = self._paths[(self._frame_index - 1) % len(self._paths)]
+        path = self._paths[self._index_for_frame()]
         return Frame(
             gray=self._load(path).copy(),
             monotonic_s=now,
@@ -311,6 +362,9 @@ class FileSource(_PacedSource):
             "resolution": [self._width, self._height],
             "target_fps": self._fps,
             "n_images": len(self._paths),
+            "playback": self._playback,
+            "fixture_id": self._fixture_id,
+            "source_id": self._fixture_id,
         }
 
 
@@ -318,6 +372,8 @@ def create_frame_source(
     config: AppConfig,
     calibration: CameraCalibration,
     headgear: HeadgearModel,
+    *,
+    fixture_id: str | None = None,
 ) -> FrameSource:
     cam = config.camera
     if cam.source == "picamera2":
@@ -325,5 +381,12 @@ def create_frame_source(
     if cam.source == "synthetic":
         return SyntheticSource(cam.width, cam.height, cam.fps, calibration, headgear)
     if cam.source == "file":
-        return FileSource(cam.file_pattern, cam.fps, cam.width, cam.height)
+        return FileSource(
+            cam.file_pattern,
+            cam.fps,
+            cam.width,
+            cam.height,
+            playback="pingpong",
+            fixture_id=fixture_id,
+        )
     raise ValueError(f"unknown camera source '{cam.source}'")

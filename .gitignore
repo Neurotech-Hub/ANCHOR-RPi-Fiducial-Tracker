@@ -4,6 +4,11 @@ var/
 # Runtime session data (alternate location per spec)
 data/
 
+# Generated tracking fixtures (regenerate with tests/fixtures/regenerate.sh)
+tests/fixtures/set_*/
+tests/fixtures/**/frame_*.png
+tests/fixtures/**/manifest.json
+
 # Python
 __pycache__/
 *.py[cod]

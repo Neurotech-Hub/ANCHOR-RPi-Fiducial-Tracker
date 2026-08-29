@@ -41,9 +41,12 @@ class DetectorConfig(BaseModel):
 
 
 class AssociationConfig(BaseModel):
-    max_distance_px: float = 40.0
+    # Base gate; the effective per-marker gate grows with recent pixel
+    # velocity (handheld motion) up to max_gate_factor * max_distance_px.
+    max_distance_px: float = 80.0
+    velocity_gain: float = 2.5
+    max_gate_factor: float = 4.0
     max_radius_change_fraction: float = 0.5
-    assign_snap_px: float = 60.0
 
 
 class PoseConfig(BaseModel):
@@ -51,8 +54,24 @@ class PoseConfig(BaseModel):
     max_marker_reprojection_px: float = 4.0
     outlier_residual_px: float = 3.0
     outlier_improvement_fraction: float = 0.5
-    max_jump_mm: float = 10.0
-    max_jump_deg: float = 5.0
+    max_jump_mm: float = 30.0
+    max_jump_deg: float = 15.0
+
+
+class ConstellationConfig(BaseModel):
+    """Global correspondence search (auto-detection of markers)."""
+
+    enabled: bool = True
+    max_candidates: int = 10          # brightest blobs fed to the search
+    min_matched: int = 4              # markers a hypothesis must explain
+    match_gate_px: float = 25.0       # projection-to-candidate match radius
+    accept_rms_px: float = 5.0        # hypotheses above this RMS are discarded
+    accept_confidence: float = 0.8    # lock threshold
+    stable_frames: int = 3            # consecutive confident searches to lock
+    max_rotation_deg: float = 120.0   # bound from camera-facing orientation
+    search_interval_frames: int = 3   # run every Nth frame while unlocked
+    min_distance_mm: float = 200.0    # working-distance range for pruning
+    max_distance_mm: float = 2000.0
 
 
 class TrackingConfig(BaseModel):
@@ -113,6 +132,7 @@ class AppConfig(BaseModel):
     detector: DetectorConfig = DetectorConfig()
     association: AssociationConfig = AssociationConfig()
     pose: PoseConfig = PoseConfig()
+    constellation: ConstellationConfig = ConstellationConfig()
     tracking: TrackingConfig = TrackingConfig()
     filter: FilterConfig = FilterConfig()
     motion: MotionConfig = MotionConfig()
@@ -146,7 +166,10 @@ class ConfigStore:
     """
 
     # Sections that may be updated at runtime through the API.
-    RUNTIME_SECTIONS = ("detector", "association", "pose", "tracking", "filter", "motion", "feedback")
+    RUNTIME_SECTIONS = (
+        "detector", "association", "pose", "constellation",
+        "tracking", "filter", "motion", "feedback",
+    )
 
     def __init__(self, config: AppConfig):
         self._lock = threading.Lock()
@@ -167,6 +190,18 @@ class ConfigStore:
                 if not isinstance(values, dict):
                     raise ValueError(f"section '{section}' must be an object")
                 data[section].update(values)
+            new_cfg = AppConfig(**data)
+            new_cfg.source_path = self._config.source_path
+            self._config = new_cfg
+            return new_cfg
+
+    def set_camera_source(self, source: str, file_pattern: str | None = None) -> AppConfig:
+        """Update camera.source / file_pattern in memory (simulator fixture swap)."""
+        with self._lock:
+            data = self._config.model_dump(exclude={"source_path"})
+            data["camera"]["source"] = source
+            if file_pattern is not None:
+                data["camera"]["file_pattern"] = file_pattern
             new_cfg = AppConfig(**data)
             new_cfg.source_path = self._config.source_path
             self._config = new_cfg

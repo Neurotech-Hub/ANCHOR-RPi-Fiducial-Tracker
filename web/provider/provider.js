@@ -1,16 +1,18 @@
-/* Provider interface: live overlay video, marker assignment, camera/detector
- * controls, session controls, tracking metrics. */
+/* Provider interface: live overlay video, auto-detected marker status,
+ * camera/detector controls, session controls, tracking metrics.
+ * Marker correspondences are acquired automatically by the constellation
+ * search — there is no manual assignment flow. */
 
 const el = (id) => document.getElementById(id);
 
 const TRACKING_ACTIVE = new Set(["BASELINING", "TRACKING_GOOD", "TRACKING_DEGRADED", "LOST"]);
 
 let currentState = null; // unknown until first packet/status arrives
-let assignMarkerId = null; // marker id being assigned, or null
 let markerIds = [];
-let assignments = {};
+let markerInfo = {}; // id -> {visible, u, v} from /api/status
 let minMarkers = 4; // refined from /api/config (tracking.min_markers)
 let poseRmsLimit = null; // pose.max_reprojection_rms_px from /api/config
+let acceptConfidence = 0.8; // constellation.accept_confidence from /api/config
 
 function showMessage(text, isError = true) {
   const m = el("message");
@@ -29,8 +31,7 @@ function onPacket(p) {
   chartsPush(p);
   setState(p.tracking_state);
   el("fps").textContent = `${fmt(p.fps, 1)} FPS`;
-  const assignedCount = Object.keys(assignments).length;
-  el("markerCount").textContent = `${p.marker_count}/${assignedCount || markerIds.length || 5}`;
+  el("markerCount").textContent = `${p.marker_count}/${markerIds.length || 5}`;
   el("rms").textContent = fmt(p.reprojection_rms_px, 2, " px");
   el("confidence").textContent = fmt(p.confidence, 2);
 
@@ -51,7 +52,24 @@ function onPacket(p) {
   el("tPose").textContent = fmt(p.timing_ms.pose, 1);
   el("tTotal").textContent = fmt(p.timing_ms.total, 1);
   el("sessionId").textContent = p.session_id || "—";
+  updateAcqStatus(p);
   updateReadyHint(p);
+}
+
+/* Live auto-detection status shown in the Markers block header. */
+function updateAcqStatus(p) {
+  const acq = p.acquisition || {};
+  const span = el("acqStatus");
+  if (acq.locked) {
+    span.textContent = "locked";
+    span.className = "acq-status locked";
+  } else if (acq.confidence != null) {
+    span.textContent = `auto-detecting ${acq.confidence.toFixed(2)} / ${acceptConfidence.toFixed(2)}`;
+    span.className = "acq-status";
+  } else {
+    span.textContent = "auto-detecting…";
+    span.className = "acq-status";
+  }
 }
 
 /* Explain why START TRACKING is unavailable (spec-facing readiness cues). */
@@ -61,9 +79,11 @@ function updateReadyHint(p) {
     hint.textContent = "";
     return;
   }
-  const assigned = Object.keys(assignments).length;
-  if (assigned < minMarkers) {
-    hint.textContent = `not ready — assign ${minMarkers - assigned} more marker${minMarkers - assigned === 1 ? "" : "s"}`;
+  const acq = p.acquisition || {};
+  if (!acq.locked) {
+    hint.textContent = acq.confidence != null
+      ? `auto-detecting — best confidence ${acq.confidence.toFixed(2)} / need ${acceptConfidence.toFixed(2)}`
+      : "auto-detecting — searching for fiducials…";
   } else if (p.marker_count < minMarkers) {
     hint.textContent = `not ready — only ${p.marker_count}/${minMarkers} markers visible`;
   } else if (p.rejected_marker_id != null) {
@@ -87,7 +107,6 @@ function setState(state) {
   el("setupPanel").classList.toggle("collapsed", TRACKING_ACTIVE.has(state));
   el("cameraLocked").classList.toggle("hidden", !TRACKING_ACTIVE.has(state));
   refreshButtons();
-  if (!["SETUP", "READY"].includes(state)) stopAssigning();
 }
 
 function refreshButtons() {
@@ -116,10 +135,11 @@ el("btnRezero").onclick = () => {
   }
 };
 el("btnReset").onclick = () => {
-  if (confirm("Start a new session? Marker assignments will be cleared and any active tracking stopped.")) {
+  if (confirm("Start a new session? The marker lock will be cleared and any active tracking stopped.")) {
     action("/api/tracking/reset", "new session");
   }
 };
+
 /* ---------------- camera / detector controls ---------------- */
 
 el("applyCamera").onclick = async () => {
@@ -131,6 +151,56 @@ el("applyCamera").onclick = async () => {
     showMessage("camera controls applied", false);
   } catch (e) {
     showMessage(e.message);
+  }
+};
+
+/* Simulator fixture selector (hidden on picamera2). */
+let fixtureOptionsLoaded = false;
+let fixtureChanging = false;
+
+async function loadFixtureOptions() {
+  try {
+    const data = await apiGet("/api/camera/fixtures");
+    const label = el("fixtureSourceLabel");
+    const sel = el("fixtureSource");
+    if (!data.selectable) {
+      label.classList.add("hidden");
+      return;
+    }
+    label.classList.remove("hidden");
+    const previous = sel.value;
+    sel.innerHTML = "";
+    for (const opt of data.options || []) {
+      const o = document.createElement("option");
+      o.value = opt.id;
+      const frames = opt.frame_count != null ? ` (${opt.frame_count} frames)` : "";
+      o.textContent = (opt.label || opt.id) + frames;
+      if (opt.description) o.title = opt.description;
+      sel.appendChild(o);
+    }
+    sel.value = data.current || "default";
+    if (sel.selectedIndex < 0 && previous) sel.value = previous;
+    fixtureOptionsLoaded = true;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+el("fixtureSource").onchange = async () => {
+  if (fixtureChanging) return;
+  const id = el("fixtureSource").value;
+  fixtureChanging = true;
+  el("fixtureSource").disabled = true;
+  try {
+    await apiSend("/api/camera/source", "POST", { id });
+    showMessage(id === "default" ? "live synthetic source" : `fixture ${id}`, false);
+    await refreshStatus();
+  } catch (e) {
+    showMessage(e.message);
+    await loadFixtureOptions();
+  } finally {
+    el("fixtureSource").disabled = false;
+    fixtureChanging = false;
   }
 };
 
@@ -166,79 +236,37 @@ el("applyDetector").onclick = async () => {
   }
 };
 
-/* ---------------- marker assignment ---------------- */
+/* ---------------- marker status (read-only, auto-detected) ---------------- */
 
-function buildMarkerButtons() {
-  const wrap = el("markerButtons");
+function buildMarkerCells() {
+  const wrap = el("markerStatus");
   wrap.innerHTML = "";
   for (const id of markerIds) {
     const cell = document.createElement("div");
     cell.className = "marker-cell";
-    const b = document.createElement("button");
-    b.textContent = id;
-    b.dataset.markerId = id;
-    b.onclick = () => {
-      if (assignMarkerId === id) { stopAssigning(); return; }
-      assignMarkerId = id;
-      el("assignHintId").textContent = id;
-      el("assignHint").classList.remove("hidden");
-      el("video").classList.add("assigning");
-      updateMarkerButtons();
-    };
+    cell.dataset.markerId = id;
+    const chip = document.createElement("span");
+    chip.className = "marker-chip";
+    chip.textContent = id;
     const coord = document.createElement("span");
     coord.className = "marker-coord";
-    cell.appendChild(b);
+    coord.textContent = "—";
+    cell.appendChild(chip);
     cell.appendChild(coord);
     wrap.appendChild(cell);
   }
-  updateMarkerButtons();
 }
 
-function updateMarkerButtons() {
-  for (const cell of el("markerButtons").children) {
-    const b = cell.querySelector("button");
-    const id = b.dataset.markerId;
-    b.classList.toggle("active", assignMarkerId !== null && String(assignMarkerId) === id);
-    b.classList.toggle("assigned", id in assignments);
-    const uv = assignments[id];
+function updateMarkerCells() {
+  for (const cell of el("markerStatus").children) {
+    const info = markerInfo[cell.dataset.markerId] || {};
+    cell.querySelector(".marker-chip").classList.toggle("visible", !!info.visible);
     cell.querySelector(".marker-coord").textContent =
-      uv ? `${uv[0].toFixed(0)}, ${uv[1].toFixed(0)}` : "—";
+      info.u != null ? `${info.u.toFixed(0)}, ${info.v.toFixed(0)}` : "—";
   }
 }
 
-function stopAssigning() {
-  assignMarkerId = null;
-  el("assignHint").classList.add("hidden");
-  el("video").classList.remove("assigning");
-  updateMarkerButtons();
-}
-
-el("video").onclick = async (ev) => {
-  if (assignMarkerId === null) return;
-  const img = el("video");
-  const rect = img.getBoundingClientRect();
-  // Map click from displayed size to native image pixels.
-  const u = ((ev.clientX - rect.left) / rect.width) * img.naturalWidth;
-  const v = ((ev.clientY - rect.top) / rect.height) * img.naturalHeight;
-  try {
-    await apiSend("/api/markers/assign", "POST", { marker_id: assignMarkerId, u, v });
-    showMessage(`marker ${assignMarkerId} assigned`, false);
-    stopAssigning();
-  } catch (e) {
-    showMessage(e.message);
-  }
-  await refreshStatus();
-};
-
-el("clearMarkers").onclick = async () => {
-  try {
-    await apiSend("/api/markers/clear", "POST");
-    showMessage("assignments cleared", false);
-  } catch (e) {
-    showMessage(e.message);
-  }
-  await refreshStatus();
-};
+el("redetect").onclick = () => action("/api/markers/redetect", "re-detect");
 
 /* ---------------- status / config polling ---------------- */
 
@@ -246,12 +274,12 @@ async function refreshStatus() {
   try {
     const s = await apiGet("/api/status");
     setState(s.state);
-    assignments = s.assignments || {};
+    markerInfo = s.markers || {};
     if (markerIds.length === 0 && s.headgear) {
       markerIds = s.headgear.marker_ids;
-      buildMarkerButtons();
+      buildMarkerCells();
     }
-    updateMarkerButtons();
+    updateMarkerCells();
     const calibModel = s.calibration && s.calibration.camera_model;
     el("calibWarning").classList.toggle(
       "hidden",
@@ -262,6 +290,17 @@ async function refreshStatus() {
       el("exposure").value = ctl.exposure_us;
     if (document.activeElement !== el("gain") && ctl.analogue_gain != null)
       el("gain").value = ctl.analogue_gain;
+    // Keep the fixture dropdown in sync when options first load or source changes.
+    if (!fixtureOptionsLoaded) {
+      await loadFixtureOptions();
+    } else if (
+      s.camera &&
+      s.camera.source_id &&
+      document.activeElement !== el("fixtureSource") &&
+      el("fixtureSource").value !== s.camera.source_id
+    ) {
+      el("fixtureSource").value = s.camera.source_id;
+    }
   } catch (e) {
     console.error(e);
   }
@@ -272,6 +311,7 @@ async function loadConfig() {
     const c = await apiGet("/api/config");
     minMarkers = c.tracking.min_markers ?? minMarkers;
     poseRmsLimit = c.pose.max_reprojection_rms_px ?? null;
+    acceptConfidence = c.constellation?.accept_confidence ?? acceptConfidence;
     el("threshold").value = c.detector.threshold;
     el("thresholdVal").textContent = c.detector.threshold;
     el("minArea").value = c.detector.min_area_px;
@@ -283,6 +323,7 @@ async function loadConfig() {
 }
 
 loadConfig();
+loadFixtureOptions();
 refreshStatus();
 setInterval(refreshStatus, 2000);
 refreshButtons();

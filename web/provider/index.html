@@ -22,7 +22,6 @@
       <div class="feeds-row">
         <div class="video-wrap" id="videoWrap">
           <img id="video" src="/stream/provider.mjpg" alt="camera preview" />
-          <div id="assignHint" class="assign-hint hidden">Click a detected blob to assign marker <b id="assignHintId"></b></div>
         </div>
         <aside class="thresh-pane">
           <div class="thresh-title">Threshold view</div>
@@ -33,6 +32,7 @@
           </label>
         </aside>
       </div>
+      <div class="v-split" id="vSplit" role="separator" aria-orientation="horizontal" aria-label="Resize video and charts" title="Drag to resize"></div>
       <div class="chart-pane">
         <div class="chart-panel">
           <div class="chart-head">
@@ -83,6 +83,9 @@
   <section id="setupPanel" class="setup-panel">
     <div class="panel-block">
       <h2>Camera</h2>
+      <label id="fixtureSourceLabel" class="fixture-source hidden">Frame source
+        <select id="fixtureSource"></select>
+      </label>
       <label>Exposure (µs)
         <input type="number" id="exposure" min="10" max="1000000" step="100" />
       </label>
@@ -100,9 +103,9 @@
       <button id="applyDetector">Apply</button>
     </div>
     <div class="panel-block markers-block">
-      <h2>Markers</h2>
-      <div id="markerButtons" class="marker-buttons"></div>
-      <button id="clearMarkers">Clear all</button>
+      <h2>Markers <span id="acqStatus" class="acq-status"></span></h2>
+      <div id="markerStatus" class="marker-status"></div>
+      <button id="redetect">Re-detect</button>
     </div>
   </section>
 

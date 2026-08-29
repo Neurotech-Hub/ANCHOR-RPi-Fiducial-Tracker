@@ -35,6 +35,10 @@ def build_packet(result: TrackingResult) -> dict:
         "max_marker_error_px": result.quality.max_marker_error_px,
         "rejected_marker_id": result.quality.rejected_marker_id,
         "confidence": result.quality.confidence,
+        "acquisition": {
+            "locked": result.locked,
+            "confidence": result.search_confidence,
+        },
         "raw_pose": result.raw_pose.as_dict() if result.raw_pose else None,
         "filtered_pose": result.filtered_pose.as_dict() if result.filtered_pose else None,
         "effective_motion_mm": result.effective_motion_mm,

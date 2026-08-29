@@ -40,8 +40,11 @@ def test_pages_served(client):
 
 def test_status_and_config(client):
     status = client.get("/api/status").json()
-    assert status["state"] == "SETUP"  # engine auto-enters SETUP on startup
+    # Engine auto-enters SETUP on startup; auto-acquisition may already have
+    # promoted it to READY by the time the request lands.
+    assert status["state"] in ("SETUP", "READY")
     assert status["headgear"]["marker_ids"] == [1, 2, 3, 4, 5]
+    assert "acquisition" in status and "markers" in status
 
     config = client.get("/api/config").json()
     assert config["detector"]["threshold"] == 220
@@ -71,21 +74,50 @@ def test_camera_endpoints(client):
     assert r.status_code == 400  # out of range
 
 
+def test_fixture_list_and_select(client):
+    r = client.get("/api/camera/fixtures")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["selectable"] is True
+    assert body["current"] == "default"
+    ids = [o["id"] for o in body["options"]]
+    assert ids[0] == "default"
+    if "set_v1_smooth" not in ids:
+        pytest.skip("run: bash tests/fixtures/regenerate.sh")
+
+    r = client.post("/api/camera/source", json={"id": "set_v1_smooth"})
+    assert r.status_code == 200
+    assert r.json()["source_id"] == "set_v1_smooth"
+    assert r.json()["camera"]["type"] == "file"
+    assert r.json()["camera"]["fixture_id"] == "set_v1_smooth"
+    assert r.json()["camera"]["playback"] == "pingpong"
+    assert client.get("/api/camera/fixtures").json()["current"] == "set_v1_smooth"
+
+    r = client.post("/api/camera/source", json={"id": "default"})
+    assert r.status_code == 200
+    assert r.json()["camera"]["type"] == "synthetic"
+    assert r.json()["source_id"] == "default"
+
+    assert client.post("/api/camera/source", json={"id": "no_such_set"}).status_code == 404
+    assert client.post("/api/camera/source", json={"id": "../etc"}).status_code == 400
+
+
 def test_tracking_flow_guards(client):
-    # Cannot start before validation passes (SETUP, no assignments).
+    # Disable auto-acquisition so the engine deterministically stays in SETUP.
+    r = client.put("/api/config", json={"constellation": {"enabled": False}})
+    assert r.status_code == 200
+    client.post("/api/tracking/reset")
+    # Cannot start before validation passes (SETUP, no lock).
     assert client.post("/api/tracking/start").status_code == 409
     # Prepare is a harmless no-op now that SETUP is the resting state.
     assert client.post("/api/tracking/prepare").json()["state"] == "SETUP"
-    # Assignment with no nearby blob -> 404.
-    r = client.post("/api/markers/assign", json={"marker_id": 1, "u": 5.0, "v": 5.0})
-    assert r.status_code == 404
-    # Unknown marker -> 400.
-    r = client.post("/api/markers/assign", json={"marker_id": 99, "u": 5.0, "v": 5.0})
-    assert r.status_code == 400
+    # Re-detect is allowed while not tracking.
+    assert client.post("/api/markers/redetect").status_code == 200
     # Stop with no session -> 409.
     assert client.post("/api/tracking/stop").status_code == 409
     # Reset is always allowed.
     assert client.post("/api/tracking/reset").json()["state"] == "SETUP"
+    client.put("/api/config", json={"constellation": {"enabled": True}})
 
 
 def test_markers_endpoint(client):
@@ -94,6 +126,8 @@ def test_markers_endpoint(client):
     body = r.json()
     assert body["headgear"]["marker_ids"] == [1, 2, 3, 4, 5]
     assert "candidates" in body
+    assert "markers" in body
+    assert set(body["acquisition"]) == {"locked", "confidence", "required"}
 
 
 def test_sessions_listing(client):

@@ -11,19 +11,20 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from ..camera.diagnostics import measure_capture
+from ..camera.fixtures import DEFAULT_SOURCE_ID, list_fixtures
 from ..config import ConfigStore
 from ..tracking.engine import TrackingEngine
-
-
-class AssignRequest(BaseModel):
-    marker_id: int
-    u: float
-    v: float
 
 
 class CameraControlsRequest(BaseModel):
     exposure_us: int | None = None
     analogue_gain: float | None = None
+
+
+class CameraSourceRequest(BaseModel):
+    """Select the live synthetic feed (`default`) or a fixtures/<id> set."""
+
+    id: str = DEFAULT_SOURCE_ID
 
 
 def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIRouter:
@@ -69,6 +70,36 @@ def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIR
         except ValueError as e:
             raise HTTPException(400, str(e)) from e
 
+    @router.get("/api/camera/fixtures")
+    def camera_fixtures() -> dict:
+        """List selectable simulator feeds: default synthetic + on-disk sets."""
+        cam = engine.source.get_status()
+        selectable = cam.get("type") in ("synthetic", "file")
+        options = [
+            {
+                "id": DEFAULT_SOURCE_ID,
+                "label": "Default (live synthetic)",
+                "description": "Procedural sinusoidal marker motion (current simulator behavior)",
+            }
+        ]
+        options.extend(list_fixtures())
+        return {
+            "current": engine.current_source_id(),
+            "selectable": selectable,
+            "options": options,
+        }
+
+    @router.post("/api/camera/source")
+    def camera_source(body: CameraSourceRequest) -> dict:
+        try:
+            return engine.set_frame_source(body.id)
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        except KeyError as e:
+            raise HTTPException(404, e.args[0] if e.args else "unknown fixture") from e
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(400, str(e)) from e
+
     # -- markers ----------------------------------------------------------------
 
     @router.get("/api/markers")
@@ -77,7 +108,8 @@ def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIR
         _, result = engine.latest()
         return {
             "headgear": status["headgear"],
-            "assignments": status["assignments"],
+            "markers": status["markers"],
+            "acquisition": status["acquisition"],
             "candidates": [
                 {
                     "u": round(c.u, 2),
@@ -93,24 +125,14 @@ def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIR
             },
         }
 
-    @router.post("/api/markers/assign")
-    def assign_marker(body: AssignRequest) -> dict:
+    @router.post("/api/markers/redetect")
+    def redetect_markers() -> dict:
+        """Drop the current constellation lock and re-run the global search."""
         try:
-            return engine.assign_marker(body.marker_id, body.u, body.v)
+            engine.redetect()
         except PermissionError as e:
             raise HTTPException(409, str(e)) from e
-        except LookupError as e:
-            raise HTTPException(404, str(e)) from e
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
-
-    @router.post("/api/markers/clear")
-    def clear_markers() -> dict:
-        try:
-            engine.clear_assignments()
-        except PermissionError as e:
-            raise HTTPException(409, str(e)) from e
-        return {"ok": True}
+        return {"ok": True, "state": engine.status()["state"]}
 
     # -- tracking session -----------------------------------------------------
 
