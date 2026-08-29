@@ -13,7 +13,14 @@ from pydantic import BaseModel
 from ..camera.diagnostics import measure_capture
 from ..camera.fixtures import DEFAULT_SOURCE_ID, list_fixtures
 from ..config import ConfigStore
+from ..environments import (
+    EnvironmentStore,
+    EnvironmentValues,
+    snapshot_live,
+    validate_env_id,
+)
 from ..tracking.engine import TrackingEngine
+from ..vision.marker_stats import compute_marker_stats
 
 
 class CameraControlsRequest(BaseModel):
@@ -27,8 +34,18 @@ class CameraSourceRequest(BaseModel):
     id: str = DEFAULT_SOURCE_ID
 
 
-def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIRouter:
+def create_api_router(
+    engine: TrackingEngine,
+    config_store: ConfigStore,
+    env_store: EnvironmentStore | None = None,
+) -> APIRouter:
     router = APIRouter()
+    if env_store is None:
+        # Tests / callers that omit the store still get a usable default dir.
+        from ..environments import boot_values
+
+        boot = boot_values(config_store.config, engine.controls.snapshot())
+        env_store = EnvironmentStore(Path("var/environments"), boot)
 
     # -- status / config -----------------------------------------------------
 
@@ -54,6 +71,82 @@ def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIR
             raise HTTPException(400, str(e)) from e
         engine.config_changed(list(partial.keys()))
         return cfg.model_dump(exclude={"source_path"})
+
+    # -- environments ---------------------------------------------------------
+
+    def _apply_environment(values: EnvironmentValues) -> dict:
+        cfg = config_store.update(
+            {
+                "detector": {
+                    "threshold": values.threshold,
+                    "min_area_px": values.min_area_px,
+                    "max_area_px": values.max_area_px,
+                    "min_circularity": values.min_circularity,
+                }
+            }
+        )
+        engine.config_changed(["detector"])
+        controls = engine.set_camera_controls(values.exposure_us, values.analogue_gain)
+        return {
+            "detector": cfg.detector.model_dump(),
+            "controls": controls,
+        }
+
+    @router.get("/api/environments")
+    def list_environments() -> dict:
+        return env_store.list_environments()
+
+    @router.get("/api/environments/{env_id}")
+    def get_environment(env_id: str) -> dict:
+        try:
+            validate_env_id(env_id)
+            values = env_store.get(env_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except KeyError as e:
+            raise HTTPException(404, str(e)) from e
+        return {"id": env_id, **values.model_dump()}
+
+    @router.put("/api/environments/{env_id}")
+    def save_environment(env_id: str) -> dict:
+        """Snapshot current hand-tuned detector + camera controls to disk."""
+        try:
+            validate_env_id(env_id)
+            values = snapshot_live(config_store.config, engine.controls.snapshot())
+            saved = env_store.save(env_id, values)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        return {"id": env_id, **saved.model_dump(), "current": env_store.current}
+
+    @router.post("/api/environments/{env_id}/apply")
+    def apply_environment(env_id: str) -> dict:
+        try:
+            validate_env_id(env_id)
+            values = env_store.get(env_id)
+            applied = _apply_environment(values)
+            env_store.set_current(env_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except KeyError as e:
+            raise HTTPException(404, str(e)) from e
+        except PermissionError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"id": env_id, "current": env_store.current, **applied}
+
+    @router.delete("/api/environments/{env_id}")
+    def delete_environment(env_id: str) -> dict:
+        try:
+            validate_env_id(env_id)
+            env_store.delete(env_id)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from e
+        except KeyError as e:
+            raise HTTPException(404, str(e)) from e
+        return env_store.list_environments()
 
     # -- camera ---------------------------------------------------------------
 
@@ -110,6 +203,7 @@ def create_api_router(engine: TrackingEngine, config_store: ConfigStore) -> APIR
             "headgear": status["headgear"],
             "markers": status["markers"],
             "acquisition": status["acquisition"],
+            "marker_stats": compute_marker_stats(result.observations),
             "candidates": [
                 {
                     "u": round(c.u, 2),

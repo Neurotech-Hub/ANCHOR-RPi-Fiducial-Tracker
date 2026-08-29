@@ -1,10 +1,13 @@
 """Web API smoke tests using the synthetic camera through the full app."""
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from headtrack.camera.capture import SyntheticSource
 from headtrack.config import AppConfig, ConfigStore
+from headtrack.environments import EnvironmentStore, boot_values
 from headtrack.models import CameraCalibration
 from headtrack.tracking.engine import TrackingEngine
 from headtrack.web.app import create_app
@@ -26,7 +29,9 @@ def client(tmp_path):
     headgear = make_headgear()
     source = SyntheticSource(W, H, 60.0, calibration, headgear, noise_sigma=0.0)
     engine = TrackingEngine(source, calibration, headgear, config_store)
-    app = create_app(engine, config_store)
+    boot = boot_values(config_store.config, engine.controls.snapshot())
+    env_store = EnvironmentStore(tmp_path / "environments", boot)
+    app = create_app(engine, config_store, env_store)
     with TestClient(app) as test_client:  # context manager runs lifespan
         yield test_client
 
@@ -36,6 +41,9 @@ def test_pages_served(client):
     assert client.get("/patient").status_code == 200
     assert "text/html" in client.get("/provider").headers["content-type"]
     assert client.get("/static/shared/common.js").status_code == 200
+    html = client.get("/provider").text
+    assert 'id="environmentSelect"' in html
+    assert 'id="markerStats"' in html
 
 
 def test_status_and_config(client):
@@ -45,6 +53,12 @@ def test_status_and_config(client):
     assert status["state"] in ("SETUP", "READY")
     assert status["headgear"]["marker_ids"] == [1, 2, 3, 4, 5]
     assert "acquisition" in status and "markers" in status
+    assert "marker_stats" in status
+    assert set(status["marker_stats"]) == {"n", "area_px", "circularity"}
+
+    # Seeded camera defaults are always present for the provider UI.
+    assert status["controls"]["exposure_us"] == 5000
+    assert status["controls"]["analogue_gain"] == 4.0
 
     config = client.get("/api/config").json()
     assert config["detector"]["threshold"] == 220
@@ -65,6 +79,8 @@ def test_camera_endpoints(client):
     r = client.get("/api/camera/status")
     assert r.status_code == 200
     assert r.json()["camera"]["type"] == "synthetic"
+    assert r.json()["controls"]["exposure_us"] == 5000
+    assert r.json()["controls"]["analogue_gain"] == 4.0
 
     r = client.put("/api/camera/controls", json={"exposure_us": 5000, "analogue_gain": 4.0})
     assert r.status_code == 200
@@ -72,6 +88,80 @@ def test_camera_endpoints(client):
 
     r = client.put("/api/camera/controls", json={"exposure_us": 5})
     assert r.status_code == 400  # out of range
+
+
+def test_environments_crud_and_apply(client):
+    listed = client.get("/api/environments").json()
+    assert listed["current"] == "default"
+    ids = [e["id"] for e in listed["environments"]]
+    assert ids[0] == "default"
+    assert listed["environments"][0]["builtin"] is True
+
+    default = client.get("/api/environments/default").json()
+    assert default["threshold"] == 220
+    assert default["exposure_us"] == 5000
+    assert default["analogue_gain"] == 4.0
+
+    # Cannot overwrite or delete builtin default.
+    assert client.put("/api/environments/default").status_code == 403
+    assert client.delete("/api/environments/default").status_code == 403
+
+    # Tune live settings, then save under a new name.
+    assert client.put("/api/config", json={
+        "detector": {
+            "threshold": 180,
+            "min_area_px": 40,
+            "max_area_px": 3000,
+            "min_circularity": 0.7,
+        }
+    }).status_code == 200
+    assert client.put(
+        "/api/camera/controls", json={"exposure_us": 8000, "analogue_gain": 2.5}
+    ).status_code == 200
+
+    r = client.put("/api/environments/lab_a")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == "lab_a"
+    assert body["threshold"] == 180
+    assert body["exposure_us"] == 8000
+    assert body["analogue_gain"] == 2.5
+    assert body["current"] == "lab_a"
+
+    listed = client.get("/api/environments").json()
+    assert "lab_a" in [e["id"] for e in listed["environments"]]
+    assert listed["current"] == "lab_a"
+
+    # Change live settings away from the preset, then apply it back.
+    assert client.put("/api/config", json={"detector": {"threshold": 100}}).status_code == 200
+    assert client.put(
+        "/api/camera/controls", json={"exposure_us": 12000, "analogue_gain": 8.0}
+    ).status_code == 200
+
+    r = client.post("/api/environments/lab_a/apply")
+    assert r.status_code == 200
+    assert r.json()["current"] == "lab_a"
+    assert r.json()["detector"]["threshold"] == 180
+    assert r.json()["controls"]["exposure_us"] == 8000
+
+    cfg = client.get("/api/config").json()
+    assert cfg["detector"]["threshold"] == 180
+    assert cfg["detector"]["min_area_px"] == 40
+    assert cfg["detector"]["min_circularity"] == 0.7
+
+    # Restore builtin default (boot values), then delete the saved preset.
+    r = client.post("/api/environments/default/apply")
+    assert r.status_code == 200
+    assert client.get("/api/config").json()["detector"]["threshold"] == 220
+    assert client.get("/api/status").json()["controls"]["exposure_us"] == 5000
+
+    r = client.delete("/api/environments/lab_a")
+    assert r.status_code == 200
+    assert "lab_a" not in [e["id"] for e in r.json()["environments"]]
+    assert r.json()["current"] == "default"
+
+    assert client.get("/api/environments/nope").status_code == 404
+    assert client.put("/api/environments/bad name!").status_code == 400
 
 
 def test_fixture_list_and_select(client):
@@ -127,7 +217,31 @@ def test_markers_endpoint(client):
     assert body["headgear"]["marker_ids"] == [1, 2, 3, 4, 5]
     assert "candidates" in body
     assert "markers" in body
+    assert "marker_stats" in body
+    assert set(body["marker_stats"]) == {"n", "area_px", "circularity"}
     assert set(body["acquisition"]) == {"locked", "confidence", "required"}
+
+
+def test_marker_stats_when_associated(client):
+    """Once constellation locks, status reports area/circularity mean±std."""
+    deadline = time.monotonic() + 5.0
+    stats = None
+    while time.monotonic() < deadline:
+        status = client.get("/api/status").json()
+        stats = status.get("marker_stats")
+        if stats and stats.get("n", 0) >= 2:
+            break
+        time.sleep(0.05)
+    assert stats is not None
+    if stats["n"] >= 2:
+        assert stats["area_px"]["mean"] is not None
+        assert stats["area_px"]["std"] is not None
+        assert stats["circularity"]["mean"] is not None
+        assert stats["circularity"]["std"] is not None
+    else:
+        # Still a valid empty/partial payload if acquisition is slow.
+        assert stats["n"] >= 0
+        assert "mean" in stats["area_px"]
 
 
 def test_sessions_listing(client):

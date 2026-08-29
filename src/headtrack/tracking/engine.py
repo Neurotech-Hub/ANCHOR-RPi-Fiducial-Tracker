@@ -36,6 +36,7 @@ from ..vision.association import associate
 from ..vision.constellation import search as constellation_search
 from ..vision.detector import detect_blobs
 from ..vision.filtering import PoseFilterBank
+from ..vision.marker_stats import compute_marker_stats
 from ..vision.metrics import effective_motion_mm, patient_feedback_mm, relative_pose_6dof
 from ..vision.pose import estimate_pose
 from .baseline import BaselineAccumulator
@@ -59,6 +60,7 @@ class TrackingEngine:
         self.headgear = headgear
         self.config_store = config_store
         self.controls = CameraControlState()
+        self._seed_camera_controls()
 
         self._lock = threading.RLock()
         self._sm = TrackingStateMachine(on_transition=self._on_transition)
@@ -90,6 +92,28 @@ class TrackingEngine:
         )
         self._latest_gray: np.ndarray | None = None
         self._version = 0
+
+    def _seed_camera_controls(self) -> None:
+        """Populate control state so provider fields are never empty at startup.
+
+        Prefer YAML camera defaults; fall back to values already held by the
+        frame source (synthetic/file use 5000 µs / 4.0).
+        """
+        cam = self.config_store.config.camera
+        exposure = cam.exposure_us
+        gain = cam.analogue_gain
+        if exposure is None:
+            src_exp = getattr(self.source, "exposure_us", None)
+            if src_exp is not None:
+                exposure = int(src_exp)
+        if gain is None:
+            src_gain = getattr(self.source, "analogue_gain", None)
+            if src_gain is not None:
+                gain = float(src_gain)
+        if exposure is None and gain is None:
+            return
+        values = self.controls.seed(exposure, gain)
+        self.source.set_controls(values.exposure_us, values.analogue_gain)
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -155,6 +179,7 @@ class TrackingEngine:
                 },
                 "camera": self.source.get_status(),
                 "controls": self.controls.snapshot(),
+                "marker_stats": compute_marker_stats(result.observations),
                 "calibration": {
                     "camera_model": self.calibration.camera_model,
                     "resolution": list(self.calibration.resolution),

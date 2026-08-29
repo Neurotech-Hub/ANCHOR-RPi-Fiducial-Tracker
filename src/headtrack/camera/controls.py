@@ -32,6 +32,19 @@ class CameraControlState:
         with self._lock:
             self._locked = locked
 
+    def seed(self, exposure_us: int | None, analogue_gain: float | None) -> ControlValues:
+        """Set initial control values without lock checks (startup only)."""
+        with self._lock:
+            if exposure_us is not None:
+                if not (10 <= exposure_us <= 1_000_000):
+                    raise ValueError("exposure_us out of range [10, 1000000]")
+                self._values.exposure_us = int(exposure_us)
+            if analogue_gain is not None:
+                if not (1.0 <= analogue_gain <= 64.0):
+                    raise ValueError("analogue_gain out of range [1, 64]")
+                self._values.analogue_gain = float(analogue_gain)
+            return ControlValues(self._values.exposure_us, self._values.analogue_gain)
+
     def request(self, exposure_us: int | None, analogue_gain: float | None) -> ControlValues:
         """Validate and record a manual control request. Raises if locked."""
         with self._lock:

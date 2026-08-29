@@ -236,6 +236,121 @@ el("applyDetector").onclick = async () => {
   }
 };
 
+/* ---------------- environments (named detector + camera presets) ---------------- */
+
+let envLoading = false;
+
+function updateEnvButtons() {
+  const id = el("environmentSelect").value;
+  const isDefault = !id || id === "default";
+  el("envSave").disabled = isDefault;
+  el("envDelete").disabled = isDefault;
+}
+
+async function loadEnvironments() {
+  try {
+    const data = await apiGet("/api/environments");
+    const sel = el("environmentSelect");
+    const previous = sel.value;
+    sel.innerHTML = "";
+    for (const env of data.environments || []) {
+      const o = document.createElement("option");
+      o.value = env.id;
+      o.textContent = env.label || env.id;
+      sel.appendChild(o);
+    }
+    const want = data.current || previous || "default";
+    sel.value = want;
+    if (sel.selectedIndex < 0) sel.value = "default";
+    updateEnvButtons();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function applySelectedEnvironment() {
+  if (envLoading) return;
+  const id = el("environmentSelect").value;
+  if (!id) return;
+  envLoading = true;
+  el("environmentSelect").disabled = true;
+  try {
+    await apiSend(`/api/environments/${encodeURIComponent(id)}/apply`, "POST");
+    await loadConfig();
+    await refreshStatus();
+    showMessage(`loaded environment "${id}"`, false);
+  } catch (e) {
+    showMessage(e.message);
+    await loadEnvironments();
+  } finally {
+    el("environmentSelect").disabled = false;
+    envLoading = false;
+    updateEnvButtons();
+  }
+}
+
+el("environmentSelect").onchange = () => {
+  updateEnvButtons();
+  applySelectedEnvironment();
+};
+
+el("envSave").onclick = async () => {
+  const id = el("environmentSelect").value;
+  if (!id || id === "default") return;
+  try {
+    await apiSend(`/api/environments/${encodeURIComponent(id)}`, "PUT");
+    await loadEnvironments();
+    showMessage(`saved environment "${id}"`, false);
+  } catch (e) {
+    showMessage(e.message);
+  }
+};
+
+el("envSaveAs").onclick = async () => {
+  const name = prompt("Environment name (letters, numbers, _ or -):");
+  if (!name) return;
+  const id = name.trim();
+  try {
+    await apiSend(`/api/environments/${encodeURIComponent(id)}`, "PUT");
+    await loadEnvironments();
+    el("environmentSelect").value = id;
+    updateEnvButtons();
+    showMessage(`saved environment "${id}"`, false);
+  } catch (e) {
+    showMessage(e.message);
+  }
+};
+
+el("envDelete").onclick = async () => {
+  const id = el("environmentSelect").value;
+  if (!id || id === "default") return;
+  if (!confirm(`Delete environment "${id}"?`)) return;
+  try {
+    await apiSend(`/api/environments/${encodeURIComponent(id)}`, "DELETE");
+    await loadEnvironments();
+    showMessage(`deleted environment "${id}"`, false);
+  } catch (e) {
+    showMessage(e.message);
+  }
+};
+
+function formatStat(stat, digits) {
+  if (!stat || stat.mean == null) return "—";
+  if (stat.std == null) return Number(stat.mean).toFixed(digits);
+  return `${Number(stat.mean).toFixed(digits)}±${Number(stat.std).toFixed(digits)}`;
+}
+
+function updateMarkerStats(stats) {
+  const node = el("markerStats");
+  if (!stats || !stats.n) {
+    node.textContent = "Area — · Circ —";
+    return;
+  }
+  const area = formatStat(stats.area_px, 0);
+  const circ = formatStat(stats.circularity, 3);
+  node.textContent = `Area ${area} px · Circ ${circ} (n=${stats.n})`;
+}
+
 /* ---------------- marker status (read-only, auto-detected) ---------------- */
 
 function buildMarkerCells() {
@@ -290,6 +405,7 @@ async function refreshStatus() {
       el("exposure").value = ctl.exposure_us;
     if (document.activeElement !== el("gain") && ctl.analogue_gain != null)
       el("gain").value = ctl.analogue_gain;
+    updateMarkerStats(s.marker_stats);
     // Keep the fixture dropdown in sync when options first load or source changes.
     if (!fixtureOptionsLoaded) {
       await loadFixtureOptions();
@@ -323,6 +439,7 @@ async function loadConfig() {
 }
 
 loadConfig();
+loadEnvironments();
 loadFixtureOptions();
 refreshStatus();
 setInterval(refreshStatus, 2000);
