@@ -89,15 +89,21 @@ main { display: flex; flex: 1; min-height: 0; }
   justify-content: center;
 }
 
-/* Threshold pane mirrors the camera feed-frame scaling, but keeps a
- * compact chrome box: hug content when the feeds row is tall; shrink
- * the media when the splitter compresses the row. */
+/* Threshold column sizes from the feeds-row height (16:9 media + chrome)
+ * so the preview tracks the camera feed under the splitter, without a
+ * stretched empty box or overflow when the row is compressed. */
 .thresh-pane {
-  flex: 0 1 280px;
-  max-width: min(280px, 38%);
-  min-width: 168px;
-  align-self: flex-start;
+  flex: 0 1 auto;
+  align-self: stretch;
+  box-sizing: border-box;
+  height: auto;
   max-height: 100%;
+  width: auto;
+  /* 16:9 frame + title/slider/padding ≈ slightly taller than 16:9 */
+  aspect-ratio: 16 / 10.4;
+  max-width: min(560px, 46%);
+  min-width: 160px;
+  min-height: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 6px;
@@ -112,12 +118,13 @@ main { display: flex; flex: 1; min-height: 0; }
   text-transform: uppercase;
   letter-spacing: 0.5px;
   color: var(--muted);
+  line-height: 1.2;
 }
 .thresh-media {
   min-width: 0;
   min-height: 0;
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: center;
   overflow: hidden;
 }
@@ -127,6 +134,7 @@ main { display: flex; flex: 1; min-height: 0; }
   gap: 8px;
   font-size: 12px;
   color: var(--muted);
+  min-width: 0;
 }
 .thresh-control input[type="range"] { flex: 1; min-width: 0; }
 .thresh-control span { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
@@ -139,6 +147,11 @@ main { display: flex; flex: 1; min-height: 0; }
   object-fit: contain;
   border: 1px solid var(--border);
   background: #000;
+}
+#threshVideo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .v-split {
