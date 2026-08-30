@@ -360,10 +360,11 @@ def render_overlay(
     return img
 
 
-def render_threshold(gray: np.ndarray, cfg: DetectorConfig, scale: float = 0.5) -> np.ndarray:
+def render_threshold(gray: np.ndarray, cfg: DetectorConfig, scale: float = 1.0) -> np.ndarray:
     """Binary preview reproducing the detector's preprocessing exactly
-    (blur -> threshold -> morphology, spec §11), downscaled so the side
-    panel stays cheap to encode and transmit."""
+    (blur -> threshold -> morphology, spec §11). Full resolution by default
+    so the mask stays sharp when swapped into the main provider feed; the
+    side panel downscales via CSS object-fit."""
     img = gray
     if cfg.blur_ksize and cfg.blur_ksize >= 3:
         k = cfg.blur_ksize | 1
@@ -374,7 +375,9 @@ def render_threshold(gray: np.ndarray, cfg: DetectorConfig, scale: float = 0.5) 
             cv2.MORPH_ELLIPSE, (cfg.morphology_kernel, cfg.morphology_kernel)
         )
         binary = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel)
-    return cv2.resize(binary, dsize=None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    if scale != 1.0:
+        return cv2.resize(binary, dsize=None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return binary
 
 
 class MjpegStreamer:

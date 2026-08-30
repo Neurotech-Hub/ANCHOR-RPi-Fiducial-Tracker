@@ -81,10 +81,16 @@
     </aside>
 
     <section class="video-pane charts-hidden">
-      <div class="feeds-row">
-        <div class="video-wrap" id="videoWrap">
-          <img id="video" class="feed-frame" src="/stream/provider.mjpg" alt="camera preview" />
-        </div>
+      <div class="feeds-row" id="mainFeedSlot">
+        <aside class="camera-pane feed-unit" id="cameraPane">
+          <div class="feed-unit-head">
+            <span class="feed-unit-title">Camera</span>
+            <button type="button" class="feed-swap" title="Swap camera and threshold" aria-label="Swap camera and threshold">⇄</button>
+          </div>
+          <div class="feed-media">
+            <img id="video" class="feed-frame" src="/stream/provider.mjpg" alt="camera preview" />
+          </div>
+        </aside>
       </div>
       <div class="v-split" id="vSplit" role="separator" aria-orientation="horizontal" aria-label="Resize video and charts" title="Drag to resize"></div>
       <div class="chart-pane">
@@ -159,16 +165,21 @@
       </div>
     </div>
 
-    <aside class="thresh-pane" id="threshPane">
-      <div class="thresh-title">Threshold view</div>
-      <div class="thresh-media">
-        <img id="threshVideo" class="feed-frame" src="/stream/threshold.mjpg" alt="threshold preview" />
-      </div>
-      <label class="thresh-control">Threshold
-        <input type="range" id="threshold" min="0" max="255" />
-        <span id="thresholdVal"></span>
-      </label>
-    </aside>
+    <div id="sideFeedSlot">
+      <aside class="thresh-pane feed-unit" id="threshPane">
+        <div class="feed-unit-head">
+          <span class="feed-unit-title">Threshold</span>
+          <button type="button" class="feed-swap" title="Swap camera and threshold" aria-label="Swap camera and threshold">⇄</button>
+        </div>
+        <div class="feed-media">
+          <img id="threshVideo" class="feed-frame" src="/stream/threshold.mjpg" alt="threshold preview" />
+        </div>
+        <label class="thresh-control">Threshold
+          <input type="range" id="threshold" min="0" max="255" />
+          <span id="thresholdVal"></span>
+        </label>
+      </aside>
+    </div>
   </section>
 
   <footer>

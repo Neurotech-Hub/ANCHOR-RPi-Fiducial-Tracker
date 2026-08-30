@@ -143,15 +143,6 @@ main { display: flex; flex: 1; min-height: 0; }
 .video-pane.charts-hidden .chart-pane {
   display: none;
 }
-.video-wrap {
-  position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 
 .feed-frame {
   max-width: 100%;
@@ -161,6 +152,108 @@ main { display: flex; flex: 1; min-height: 0; }
   object-fit: contain;
   border: 1px solid var(--border);
   background: #000;
+}
+
+/* Shared camera / threshold feed units (swap between main and side slots) */
+.feed-unit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.feed-unit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 18px;
+}
+.feed-unit-title {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.feed-swap {
+  padding: 0 6px;
+  min-width: 28px;
+  height: 22px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--muted);
+}
+.feed-swap:hover { color: var(--accent); border-color: var(--accent); }
+.feed-media {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid var(--border);
+}
+.feed-media .feed-frame {
+  border: none;
+}
+
+/* Main slot: large feed fills the video area */
+#mainFeedSlot > .feed-unit {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+#mainFeedSlot .feed-media {
+  flex: 1 1 auto;
+  width: 100%;
+  aspect-ratio: auto;
+}
+#mainFeedSlot .feed-media .feed-frame {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+}
+#mainFeedSlot .thresh-control {
+  max-width: 420px;
+  margin: 0 auto;
+  width: 100%;
+  padding: 0 4px 2px;
+}
+
+/* Side slot in setup: compact 1/3 column */
+#sideFeedSlot {
+  flex: 1 1 0;
+  min-width: 180px;
+  max-width: 34%;
+  display: flex;
+  min-height: 0;
+}
+#sideFeedSlot > .feed-unit {
+  flex: 1 1 auto;
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 6px;
+}
+#sideFeedSlot .feed-media {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  flex: 1 1 auto;
+}
+#sideFeedSlot .feed-media .feed-frame {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .v-split {
@@ -411,47 +504,7 @@ body.split-dragging {
 .acq-status { font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: 6px; color: var(--warn); font-size: 10px; }
 .acq-status.locked { color: var(--good); }
 
-/* Threshold sits in the setup 1/3 column; media keeps 16:9 */
-.thresh-pane {
-  flex: 1 1 0;
-  min-width: 180px;
-  max-width: 34%;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 4px 6px;
-  min-height: 0;
-  overflow: hidden;
-}
-.thresh-title {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--muted);
-  line-height: 1.2;
-  flex: 0 0 auto;
-}
-.thresh-media {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 0;
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background: #000;
-  border: 1px solid var(--border);
-}
-#threshVideo {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  border: none;
-}
+/* Threshold / camera side panel (styles mostly via #sideFeedSlot / #mainFeedSlot) */
 .thresh-control {
   display: flex;
   align-items: center;

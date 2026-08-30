@@ -669,6 +669,41 @@ let patientBoundaryCommit = null;
   };
 })();
 
+/* ---------------- camera / threshold feed swap ---------------- */
+
+(function initFeedSwap() {
+  const mainSlot = el("mainFeedSlot");
+  const sideSlot = el("sideFeedSlot");
+  const camera = el("cameraPane");
+  const thresh = el("threshPane");
+  if (!mainSlot || !sideSlot || !camera || !thresh) return;
+
+  const KEY = "anchor.provider.feedsSwapped";
+  let swapped = localStorage.getItem(KEY) === "1";
+
+  function apply() {
+    if (swapped) {
+      mainSlot.appendChild(thresh);
+      sideSlot.appendChild(camera);
+    } else {
+      mainSlot.appendChild(camera);
+      sideSlot.appendChild(thresh);
+    }
+    document.body.classList.toggle("feeds-swapped", swapped);
+  }
+
+  function toggle() {
+    swapped = !swapped;
+    localStorage.setItem(KEY, swapped ? "1" : "0");
+    apply();
+  }
+
+  for (const btn of document.querySelectorAll(".feed-swap")) {
+    btn.addEventListener("click", toggle);
+  }
+  apply();
+})();
+
 /* ---------------- video / chart vertical split ---------------- */
 
 (function initVideoChartSplit() {

@@ -41,8 +41,8 @@ def create_app(
             gray, result, engine.headgear, engine.calibration, overlay
         ),
     )
-    # Small binary preview for threshold tuning: reduced rate/quality and
-    # half resolution keep the extra stream cheap on the Pi.
+    # Binary mask stream (full resolution; side panel downscales via CSS).
+    # Cheap to encode because the image is nearly bilevel.
     threshold_streamer = MjpegStreamer(
         engine,
         fps=min(10.0, web_cfg.mjpeg_fps),
