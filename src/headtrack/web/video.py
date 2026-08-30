@@ -16,7 +16,7 @@ import numpy as np
 
 from ..config import DetectorConfig
 from ..geometry import RigidTransform
-from ..models import CameraCalibration, HeadgearModel, TrackingResult, TrackingState
+from ..models import CameraCalibration, HeadgearModel, TrackingResult
 from ..tracking.engine import TrackingEngine
 
 _COLOR_CANDIDATE = (0, 200, 255)   # amber
@@ -24,7 +24,6 @@ _COLOR_ASSIGNED = (80, 220, 80)    # green
 _COLOR_PREDICTED = (255, 160, 40)  # blue-ish (BGR)
 _COLOR_RESIDUAL = (60, 60, 230)    # red
 _COLOR_REJECT = (50, 50, 230)      # red
-_COLOR_TEXT = (240, 240, 240)
 _COLOR_WIRE_LOCKED = (80, 220, 80)     # green — pose lock held
 _COLOR_WIRE_SEARCH = (0, 200, 255)     # amber — best live search hypothesis
 
@@ -37,7 +36,7 @@ def _draw_wireframe(
     color: tuple[int, int, int],
     label: str | None = None,
     *,
-    draw_ids: bool = True,
+    draw_ids: bool = False,
 ) -> None:
     """Project the full fiducial geometry from a pose and draw it: sphere
     outlines (radius from the projected physical diameter) joined by the
@@ -61,19 +60,13 @@ def _draw_wireframe(
         cv2.circle(img, p, radius[marker_id], color, 2, cv2.LINE_AA)
         if draw_ids:
             cv2.putText(img, str(marker_id), (p[0] - radius[marker_id] - 16, p[1] + 6),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 1, cv2.LINE_AA)
     if label:
         anchor = min(uv.values(), key=lambda p: p[1])
         cv2.putText(img, label, (anchor[0] - 40, anchor[1] - 24),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2, cv2.LINE_AA)
 
 
-_WIRE_LOCKED_STATES = {
-    TrackingState.READY,
-    TrackingState.BASELINING,
-    TrackingState.TRACKING_GOOD,
-    TrackingState.TRACKING_DEGRADED,
-}
 
 
 def render_overlay(
@@ -86,10 +79,11 @@ def render_overlay(
 
     # Constellation wireframe: green when the pose lock is held, amber for
     # the best live search hypothesis (watch the auto-detection converge).
+    # Marker ID text is drawn only once — on observation blobs when present,
+    # otherwise on the search wireframe. Never on a locked wireframe.
+    has_obs_labels = bool(result.observations)
     if headgear is not None and calibration is not None:
-        if result.locked and result.pose_camera is not None and result.state in _WIRE_LOCKED_STATES:
-            # IDs are drawn on observation blobs below — skip wireframe numbers
-            # so markers are not labeled twice.
+        if result.locked and result.pose_camera is not None:
             _draw_wireframe(
                 img, result.pose_camera, headgear, calibration, _COLOR_WIRE_LOCKED,
                 draw_ids=False,
@@ -97,8 +91,10 @@ def render_overlay(
         elif result.search_pose is not None:
             conf = result.search_confidence
             label = f"auto-detect {conf:.2f}" if conf is not None else "auto-detect"
-            _draw_wireframe(img, result.search_pose, headgear, calibration,
-                            _COLOR_WIRE_SEARCH, label=label)
+            _draw_wireframe(
+                img, result.search_pose, headgear, calibration,
+                _COLOR_WIRE_SEARCH, label=label, draw_ids=not has_obs_labels,
+            )
 
     for cand in result.candidates:
         radius = max(int(cand.equiv_diameter_px / 2) + 4, 8)
@@ -126,22 +122,15 @@ def render_overlay(
         if obs.candidate is not None:
             radius = max(int(obs.candidate.equiv_diameter_px / 2) + 4, 10)
         cv2.circle(img, p, radius, _COLOR_ASSIGNED, 3, cv2.LINE_AA)
-        cv2.putText(img, str(marker_id), (p[0] + radius + 3, p[1] + 6),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.9, _COLOR_ASSIGNED, 2, cv2.LINE_AA)
+        # Single ID label per marker (right of the blob).
+        cv2.putText(
+            img, str(marker_id), (p[0] + radius + 3, p[1] + 5),
+            cv2.FONT_HERSHEY_SIMPLEX, 0.85, _COLOR_ASSIGNED, 1, cv2.LINE_AA,
+        )
         predicted = result.predicted_uv.get(marker_id)
         if predicted is not None:
             cv2.line(img, (int(predicted[0]), int(predicted[1])), p, _COLOR_RESIDUAL, 1, cv2.LINE_AA)
 
-    state = result.state.value
-    rms = result.quality.reprojection_rms_px
-    header = f"{state}  fps {result.fps:.1f}  markers {result.quality.marker_count}"
-    if rms is not None:
-        header += f"  rms {rms:.2f}px"
-    if not result.locked and result.search_confidence is not None:
-        header += f"  search {result.search_confidence:.2f}"
-    cv2.rectangle(img, (0, 0), (img.shape[1], 36), (30, 30, 30), -1)
-    color = _COLOR_TEXT if result.state != TrackingState.LOST else (60, 60, 230)
-    cv2.putText(img, header, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2, cv2.LINE_AA)
     return img
 
 

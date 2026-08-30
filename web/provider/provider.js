@@ -103,9 +103,12 @@ function setState(state) {
   const badge = el("stateBadge");
   badge.textContent = state.replace("_", " ");
   badge.className = `badge state-${state}`;
+  const tracking = TRACKING_ACTIVE.has(state);
   // Collapse setup controls during active tracking (spec §19.3).
-  el("setupPanel").classList.toggle("collapsed", TRACKING_ACTIVE.has(state));
-  el("cameraLocked").classList.toggle("hidden", !TRACKING_ACTIVE.has(state));
+  el("setupPanel").classList.toggle("collapsed", tracking);
+  el("cameraLocked").classList.toggle("hidden", !tracking);
+  // Pose plots only while a tracking session is active.
+  document.querySelector(".video-pane")?.classList.toggle("charts-hidden", !tracking);
   refreshButtons();
 }
 
@@ -343,18 +346,13 @@ function formatStat(stat, digits) {
 function updateMarkerStats(stats) {
   const areaEl = el("markerAvgArea");
   const circEl = el("markerAvgCirc");
-  const setupEl = el("markerStats");
   if (!stats || !stats.n) {
     if (areaEl) areaEl.textContent = "—";
     if (circEl) circEl.textContent = "—";
-    if (setupEl) setupEl.textContent = "Area — · Circ —";
     return;
   }
-  const area = formatStat(stats.area_px, 0);
-  const circ = formatStat(stats.circularity, 3);
-  if (areaEl) areaEl.textContent = `${area} px`;
-  if (circEl) circEl.textContent = circ;
-  if (setupEl) setupEl.textContent = `Area ${area} px · Circ ${circ} (n=${stats.n})`;
+  if (areaEl) areaEl.textContent = `${formatStat(stats.area_px, 0)} px`;
+  if (circEl) circEl.textContent = formatStat(stats.circularity, 3);
 }
 
 /* ---------------- marker status (read-only, auto-detected) ---------------- */

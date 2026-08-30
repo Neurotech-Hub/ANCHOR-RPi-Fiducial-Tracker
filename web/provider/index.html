@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Head Motion Tracker — Provider</title>
+  <title>ANCHOR — Provider</title>
   <link rel="stylesheet" href="/static/provider/provider.css" />
 </head>
 <body>
   <header>
-    <h1>HEAD MOTION TRACKER</h1>
+    <h1>ANCHOR</h1>
     <div id="calibWarning" class="warn-banner hidden">UNCALIBRATED — output is not metric</div>
     <div class="header-right">
       <span id="stateBadge" class="badge">—</span>
@@ -54,7 +54,7 @@
       </div>
     </aside>
 
-    <section class="video-pane">
+    <section class="video-pane charts-hidden">
       <div class="feeds-row">
         <div class="video-wrap" id="videoWrap">
           <img id="video" class="feed-frame" src="/stream/provider.mjpg" alt="camera preview" />
@@ -124,7 +124,6 @@
             <label>Min area <input type="number" id="minArea" min="1" step="1" /></label>
             <label>Max area <input type="number" id="maxArea" min="1" step="10" /></label>
             <label>Min circularity <input type="number" id="minCirc" min="0" max="1" step="0.05" /></label>
-            <div id="markerStats" class="marker-stats">Area — · Circ —</div>
           </div>
           <div class="panel-actions">
             <button id="applyDetector">Apply</button>
@@ -132,15 +131,11 @@
         </div>
       </div>
       <div class="panel-block markers-block">
-        <h2>Markers <span id="acqStatus" class="acq-status"></span></h2>
-        <div class="panel-row">
-          <div class="panel-fields">
-            <div id="markerStatus" class="marker-status"></div>
-          </div>
-          <div class="panel-actions">
-            <button id="redetect">Re-detect</button>
-          </div>
+        <div class="markers-head">
+          <h2>Markers <span id="acqStatus" class="acq-status"></span></h2>
+          <button id="redetect">Re-detect</button>
         </div>
+        <div id="markerStatus" class="marker-status"></div>
       </div>
     </div>
 
