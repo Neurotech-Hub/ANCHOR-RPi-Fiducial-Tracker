@@ -43,7 +43,37 @@ def test_pages_served(client):
     assert client.get("/static/shared/common.js").status_code == 200
     html = client.get("/provider").text
     assert 'id="environmentSelect"' in html
-    assert 'id="markerStats"' in html
+    assert 'data-app-credit' in html
+    assert 'data-app-credit' in client.get("/patient").text
+
+
+def test_overlay_options(client):
+    r = client.get("/api/overlay")
+    assert r.status_code == 200
+    assert r.json() == {
+        "provider": {"skeleton": True, "numbers": True, "statistics": False, "trail": False},
+        "patient": {"trail": False, "ring_labels": False},
+    }
+
+    r = client.put("/api/overlay", json={
+        "provider": {"statistics": True, "skeleton": False},
+        "patient": {"trail": True, "ring_labels": True},
+    })
+    assert r.status_code == 200
+    body = r.json()
+    assert body["provider"] == {
+        "skeleton": False, "numbers": True, "statistics": True, "trail": False,
+    }
+    assert body["patient"] == {"trail": True, "ring_labels": True}
+
+    assert client.get("/api/overlay").json()["patient"]["trail"] is True
+    # Partial update leaves other flags alone.
+    r = client.put("/api/overlay", json={"provider": {"numbers": False, "trail": True}})
+    assert r.json()["provider"]["numbers"] is False
+    assert r.json()["provider"]["trail"] is True
+    assert r.json()["provider"]["statistics"] is True
+    assert r.json()["patient"]["trail"] is True
+    assert r.json()["patient"]["ring_labels"] is True
 
 
 def test_status_and_config(client):
@@ -53,6 +83,7 @@ def test_status_and_config(client):
     assert status["state"] in ("SETUP", "READY")
     assert status["headgear"]["marker_ids"] == [1, 2, 3, 4, 5]
     assert "acquisition" in status and "markers" in status
+    assert status["version"]  # master app version (provider/patient share this)
     assert "marker_stats" in status
     assert set(status["marker_stats"]) == {"n", "equiv_diameter_px", "area_px", "circularity"}
 

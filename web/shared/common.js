@@ -55,3 +55,30 @@ function fmt(v, digits = 2, suffix = "") {
   if (v === null || v === undefined || Number.isNaN(v)) return "—";
   return v.toFixed(digits) + suffix;
 }
+
+/** Format package version "0.1.0" as display "v0.1" (master app version). */
+function formatAppVersion(version) {
+  if (!version) return null;
+  const parts = String(version).split(".");
+  const short = parts.length >= 2 ? `${parts[0]}.${parts[1]}` : String(version);
+  return `v${short}`;
+}
+
+/** "v0.1 by the Neurotech Hub" — provider and patient share this string. */
+function neurotechCredit(version) {
+  const v = formatAppVersion(version);
+  return v ? `${v} by the Neurotech Hub` : "by the Neurotech Hub";
+}
+
+/** Fill every element with data-app-credit from /api/status.version. */
+async function loadAppCredit() {
+  const nodes = document.querySelectorAll("[data-app-credit]");
+  if (!nodes.length) return;
+  try {
+    const s = await apiGet("/api/status");
+    const text = neurotechCredit(s.version);
+    for (const n of nodes) n.textContent = text;
+  } catch (_) {
+    for (const n of nodes) n.textContent = "by the Neurotech Hub";
+  }
+}

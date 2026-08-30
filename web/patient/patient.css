@@ -36,6 +36,21 @@ html, body {
   animation: idle-pulse 1.8s ease-in-out infinite;
 }
 
+.app-credit {
+  position: fixed;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(220, 227, 238, 0.28);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+  z-index: 2;
+}
+
 @keyframes idle-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(126, 176, 232, 0.4); opacity: 0.8; }
   50% { box-shadow: 0 0 0 8px rgba(126, 176, 232, 0); opacity: 1; }

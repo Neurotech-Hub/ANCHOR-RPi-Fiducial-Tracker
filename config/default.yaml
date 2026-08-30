@@ -103,15 +103,17 @@ feedback:
   reference_point_mm: [0.0, 0.0, -50.0]
   x_axis: [1.0, 0.0, 0.0]
   y_axis: [0.0, 1.0, 0.0]
-  # Preferred px/mm on large screens; patient UI shrinks to fit smaller viewports.
+  # Preferred px/mm on large screens; patient UI shrinks to fit the boundary on smaller viewports.
   mm_to_screen_scale: 18.0
   invert_x: false
   invert_y: false
   deadband_mm: 0.0
-  # Guide circle (mm of head motion). Response is more sensitive near the
-  # origin and soft-compresses toward boundary_mm.
+  # Guide circle (mm of head motion). Display uses a normalized tanh scale:
+  # extra gain near the origin, soft compression toward boundary_mm, and
+  # boundary_mm of motion lands exactly on the boundary ring. Smaller
+  # response_mm = more center gain (curvature is bounded vs. boundary_mm).
   max_display_mm: 15.0
-  boundary_mm: 24.0
+  boundary_mm: 50.0
   response_mm: 5.0
 
 web:

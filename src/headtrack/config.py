@@ -109,14 +109,15 @@ class FeedbackConfig(BaseModel):
     invert_x: bool = False
     invert_y: bool = False
     deadband_mm: float = 0.0
-    # Guide-circle radius (mm of head motion). Soft response stays more
-    # sensitive near the origin and compresses toward the outer boundary.
+    # Guide-circle radius (mm of head motion). The patient display uses a
+    # normalized tanh scale: extra gain near the origin, soft compression
+    # toward boundary_mm, and boundary_mm of motion lands on the boundary ring.
     max_display_mm: float = 15.0
-    # Absolute soft ceiling for the mapped display (mm). Defaults to 1.6×
-    # max_display_mm when omitted / null in YAML consumers.
-    boundary_mm: float | None = 24.0
-    # Characteristic distance for the tanh response; smaller = more
-    # center-sensitive. Defaults to ~0.35× max_display_mm when null.
+    # Outer ring: mm of motion that maps to the edge of the display. Defaults
+    # to 1.6× max_display_mm when omitted / null in YAML consumers.
+    boundary_mm: float | None = 50.0
+    # Curvature of the tanh scale; smaller = more center-sensitive (bounded
+    # vs. boundary_mm). Defaults to ~0.35× max_display_mm when null.
     response_mm: float | None = 5.0
 
 

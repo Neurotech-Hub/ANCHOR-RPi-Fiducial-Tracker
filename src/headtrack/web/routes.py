@@ -21,6 +21,7 @@ from ..environments import (
 )
 from ..tracking.engine import TrackingEngine
 from ..vision.marker_stats import compute_marker_stats
+from .video import OverlayOptions
 
 
 class CameraControlsRequest(BaseModel):
@@ -34,12 +35,32 @@ class CameraSourceRequest(BaseModel):
     id: str = DEFAULT_SOURCE_ID
 
 
+class OverlayProviderRequest(BaseModel):
+    skeleton: bool | None = None
+    numbers: bool | None = None
+    statistics: bool | None = None
+    trail: bool | None = None
+
+
+class OverlayPatientRequest(BaseModel):
+    trail: bool | None = None
+    ring_labels: bool | None = None
+
+
+class OverlayRequest(BaseModel):
+    provider: OverlayProviderRequest | None = None
+    patient: OverlayPatientRequest | None = None
+
+
 def create_api_router(
     engine: TrackingEngine,
     config_store: ConfigStore,
     env_store: EnvironmentStore | None = None,
+    overlay: OverlayOptions | None = None,
 ) -> APIRouter:
     router = APIRouter()
+    if overlay is None:
+        overlay = OverlayOptions()
     if env_store is None:
         # Tests / callers that omit the store still get a usable default dir.
         from ..environments import boot_values
@@ -71,6 +92,17 @@ def create_api_router(
             raise HTTPException(400, str(e)) from e
         engine.config_changed(list(partial.keys()))
         return cfg.model_dump(exclude={"source_path"})
+
+    @router.get("/api/overlay")
+    def get_overlay() -> dict:
+        return overlay.as_dict()
+
+    @router.put("/api/overlay")
+    def put_overlay(body: OverlayRequest) -> dict:
+        return overlay.update(
+            provider=None if body.provider is None else body.provider.model_dump(exclude_none=True),
+            patient=None if body.patient is None else body.patient.model_dump(exclude_none=True),
+        )
 
     # -- environments ---------------------------------------------------------
 

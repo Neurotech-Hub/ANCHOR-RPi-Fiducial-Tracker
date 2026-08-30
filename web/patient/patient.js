@@ -4,8 +4,12 @@
  * When tracking is lost or not yet started the dot is hidden and a soft
  * waiting cue is shown — stale movement is never displayed as live.
  *
- * Display scale is viewport-relative: the outer boundary always fits the
- * shorter screen side so phones, tablets, and kiosk monitors all work. */
+ * Display scale fits the outer boundary to the shorter viewport side
+ * (responsive across phones / tablets / kiosks), capped by mm_to_screen_scale
+ * on large monitors. Dot, trail, and rings all share one normalized tanh
+ * scale (displayMapMm), so ring labels are truthful: N mm of motion lands
+ * on the "N mm" ring. Trail samples are stored in raw feedback mm and
+ * remapped each frame; chrome/label size tracks the fitted field radius. */
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
@@ -14,10 +18,16 @@ const stateDot = document.getElementById("stateDot");
 let cfg = {
   mm_to_screen_scale: 18.0, // preferred px/mm when the viewport is large enough
   max_display_mm: 15.0,
-  boundary_mm: 24.0,
+  boundary_mm: 50.0,
   response_mm: 5.0,
 };
 let staleAfterMs = 500;
+let patientTrailEnabled = false;
+let patientRingLabels = false;
+const TRAIL_MS = 1000;
+/** Trail in raw feedback mm; mapped + projected each frame. */
+/** @type {{t:number,x:number,y:number}[]} */
+let trail = [];
 
 let latest = null;          // newest packet (superseded ones are overwritten)
 let latestReceivedAt = 0;   // performance.now() at receipt
@@ -28,6 +38,21 @@ apiGet("/api/config")
     staleAfterMs = c.web.stale_after_ms;
   })
   .catch(() => {});
+
+async function refreshPatientPrefs() {
+  try {
+    const [o, c] = await Promise.all([apiGet("/api/overlay"), apiGet("/api/config")]);
+    patientTrailEnabled = !!(o.patient && o.patient.trail);
+    patientRingLabels = !!(o.patient && o.patient.ring_labels);
+    if (!patientTrailEnabled) trail.length = 0;
+    if (c.feedback) cfg = { ...cfg, ...c.feedback };
+    if (c.web && c.web.stale_after_ms != null) staleAfterMs = c.web.stale_after_ms;
+  } catch (_) { /* keep last known */ }
+}
+refreshPatientPrefs();
+setInterval(refreshPatientPrefs, 1000);
+
+loadAppCredit();
 
 connectTrackingWS(
   (p) => {
@@ -71,9 +96,9 @@ function displayLimits() {
 }
 
 /**
- * px per mm for the current viewport. Shrinks below the configured preference
- * whenever the outer boundary would otherwise clip; never exceeds the preferred
- * scale on large displays (keeps motion gain predictable on big monitors).
+ * px per mm for the current viewport. Outer boundary always fits the shorter
+ * side (100% responsive field); never exceeds the preferred scale on large
+ * displays so motion gain stays predictable on big monitors.
  */
 function screenScale(w, h) {
   const { boundary } = displayLimits();
@@ -83,16 +108,36 @@ function screenScale(w, h) {
   return Math.min(preferred, fit);
 }
 
+/** Nice mm step (1/2/2.5/5 × 10^k) giving ~4–6 rings at any boundary size. */
+function ringIntervalMm(boundaryMm) {
+  const raw = Math.max(boundaryMm, 1e-3) / 5;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 2.5, 5]) {
+    if (m * mag >= raw * 0.85) return m * mag;
+  }
+  return 10 * mag;
+}
+
 /**
- * Center-weighted mapping: high gain near the origin, soft compression outward.
- * Returns mapped mm offsets and a 0..1 progress toward the outer boundary
- * (used for desaturation).
+ * Normalized tanh display scale (mm of motion → mm on the display grid).
+ * Extra gain near the origin (c/tanh(c)), soft compression approaching the
+ * boundary, and motion of exactly boundary mm lands on the boundary ring.
+ * Curvature c = boundary/response is bounded so a large boundary never pins
+ * mid-range motion to the rim (the old boundary*tanh(r/response) saturated
+ * within a few × response_mm regardless of boundary size).
  */
-function mapDisplacement(xMm, yMm) {
+function displayMapMm(rMm) {
   const { boundary, response } = displayLimits();
+  const c = boundary / Math.max(response, boundary * 0.45);
+  return (boundary * Math.tanh((c * rMm) / boundary)) / Math.tanh(c);
+}
+
+/** Maps a raw feedback offset onto the display; t is 0..1 rim progress. */
+function mapDisplacement(xMm, yMm) {
+  const { boundary } = displayLimits();
   const r = Math.hypot(xMm, yMm);
   if (r < 1e-9) return { x: 0, y: 0, t: 0 };
-  const mapped = boundary * Math.tanh(r / response);
+  const mapped = Math.min(displayMapMm(r), boundary);
   const s = mapped / r;
   return { x: xMm * s, y: yMm * s, t: Math.min(mapped / boundary, 1) };
 }
@@ -113,37 +158,78 @@ function rgba(rgb, a) {
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
 }
 
-function drawSensitivityField(cx, cy, guideR, boundaryR, waiting, ui) {
+function drawSensitivityField(cx, cy, scale, waiting, ui, guideMm, boundaryMm, showLabels) {
+  const guideR = displayMapMm(guideMm) * scale;
+  const boundaryR = boundaryMm * scale;
   // Soft radial wash: denser feel near center (higher sensitivity zone).
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, boundaryR);
   const base = waiting ? 0.07 : 0.12;
+  const guideT = Math.min(guideR / Math.max(boundaryR, 1e-6), 0.98);
   g.addColorStop(0, `rgba(120, 170, 230, ${base + 0.10})`);
-  g.addColorStop(guideR / boundaryR * 0.55, `rgba(110, 160, 220, ${base * 0.65})`);
-  g.addColorStop(guideR / boundaryR, `rgba(100, 150, 210, ${base * 0.35})`);
+  g.addColorStop(guideT * 0.55, `rgba(110, 160, 220, ${base * 0.65})`);
+  g.addColorStop(guideT, `rgba(100, 150, 210, ${base * 0.35})`);
   g.addColorStop(1, "rgba(90, 134, 184, 0)");
   ctx.beginPath();
   ctx.arc(cx, cy, boundaryR, 0, Math.PI * 2);
   ctx.fillStyle = g;
   ctx.fill();
 
-  // Concentric rings — closer spacing near center suggests higher gain.
-  const rings = [0.2, 0.4, 0.65, 1.0];
-  for (const f of rings) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, guideR * f, 0, Math.PI * 2);
-    ctx.strokeStyle = `rgba(140, 185, 240, ${0.32 * (1.15 - f)})`;
-    ctx.lineWidth = 1.25 * ui;
-    ctx.stroke();
+  const labelAngle = -Math.PI / 4; // upper-right
+  // Label size tracks fitted field radius (≈ viewport), not guide mm.
+  const fontPx = Math.max(10, Math.round(12 * ui));
+
+  function formatMm(mm) {
+    const v = Math.round(mm * 10) / 10;
+    return `${Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)} mm`;
   }
 
-  // Guide circle (primary).
-  ctx.beginPath();
-  ctx.arc(cx, cy, guideR, 0, Math.PI * 2);
-  ctx.strokeStyle = waiting ? "rgba(120, 155, 195, 0.85)" : "#6a8fbc";
-  ctx.lineWidth = 2.25 * ui;
-  ctx.stroke();
+  function labelAt(radius, text, alpha) {
+    if (!showLabels) return;
+    const lx = cx + Math.cos(labelAngle) * radius;
+    const ly = cy + Math.sin(labelAngle) * radius;
+    ctx.font = `${fontPx}px system-ui, -apple-system, sans-serif`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "bottom";
+    ctx.fillStyle = `rgba(170, 200, 235, ${alpha})`;
+    ctx.fillText(text, lx + 4 * ui, ly - 2 * ui);
+  }
 
-  // Soft outer boundary (absolute max).
+  // Concentric rings at stable mm steps, positioned on the tanh display
+  // scale — each ring sits exactly where that much head motion puts the dot.
+  const step = ringIntervalMm(boundaryMm);
+  const minLabelGap = 16 * ui;
+  let lastLabelR = 0;
+  let guideOnStep = false;
+  for (let mm = step; mm < boundaryMm - step * 0.05; mm += step) {
+    const r = displayMapMm(mm) * scale;
+    const onGuide = Math.abs(mm - guideMm) <= step * 0.2;
+    if (onGuide) guideOnStep = true;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = onGuide
+      ? (waiting ? "rgba(120, 155, 195, 0.85)" : "#6a8fbc")
+      : `rgba(140, 185, 240, ${0.22 + 0.14 * (1 - mm / boundaryMm)})`;
+    ctx.lineWidth = (onGuide ? 2.25 : 1.25) * ui;
+    ctx.stroke();
+    // Declutter: tanh compression bunches outer rings; skip labels that
+    // would crowd the previous one or the boundary label.
+    if (r - lastLabelR >= minLabelGap && boundaryR - r >= minLabelGap) {
+      labelAt(r, formatMm(mm), onGuide ? 0.7 : 0.42 + 0.2 * (mm / boundaryMm));
+      lastLabelR = r;
+    }
+  }
+
+  // Emphasize the guide circle if it didn't land on a step ring.
+  if (!guideOnStep) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, guideR, 0, Math.PI * 2);
+    ctx.strokeStyle = waiting ? "rgba(120, 155, 195, 0.85)" : "#6a8fbc";
+    ctx.lineWidth = 2.25 * ui;
+    ctx.stroke();
+    labelAt(guideR, formatMm(guideMm), 0.7);
+  }
+
+  // Soft outer boundary (absolute max) — may clip when larger than the viewport.
   ctx.beginPath();
   ctx.arc(cx, cy, boundaryR, 0, Math.PI * 2);
   ctx.strokeStyle = "rgba(120, 155, 195, 0.55)";
@@ -151,6 +237,7 @@ function drawSensitivityField(cx, cy, guideR, boundaryR, waiting, ui) {
   ctx.setLineDash([6 * ui, 8 * ui]);
   ctx.stroke();
   ctx.setLineDash([]);
+  labelAt(boundaryR, formatMm(boundaryMm), 0.55);
 }
 
 function drawHome(cx, cy, pulse, ui) {
@@ -163,6 +250,86 @@ function drawHome(cx, cy, pulse, ui) {
   ctx.stroke();
 }
 
+/** Approximate MATLAB jet (old→new) as RGB. */
+const JET_STOPS = [
+  [0.00, [0, 0, 128]],
+  [0.20, [0, 0, 255]],
+  [0.40, [0, 255, 255]],
+  [0.60, [0, 255, 0]],
+  [0.80, [255, 255, 0]],
+  [1.00, [255, 0, 0]],
+];
+
+function jetRgb(t) {
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 0; i < JET_STOPS.length - 1; i++) {
+    const [t0, c0] = JET_STOPS[i];
+    const [t1, c1] = JET_STOPS[i + 1];
+    if (t <= t1 || i === JET_STOPS.length - 2) {
+      const u = t1 <= t0 ? 0 : (t - t0) / (t1 - t0);
+      return mixRgb(c0, c1, Math.max(0, Math.min(1, u)));
+    }
+  }
+  return JET_STOPS[JET_STOPS.length - 1][1];
+}
+
+/** Chaikin corner-cutting; keeps timestamps in sync with positions. */
+function chaikinSmooth(samples, iterations = 2) {
+  let pts = samples.map((s) => ({ t: s.t, x: s.x, y: s.y }));
+  for (let n = 0; n < iterations; n++) {
+    if (pts.length < 2) break;
+    const next = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      next.push({
+        t: 0.75 * a.t + 0.25 * b.t,
+        x: 0.75 * a.x + 0.25 * b.x,
+        y: 0.75 * a.y + 0.25 * b.y,
+      });
+      next.push({
+        t: 0.25 * a.t + 0.75 * b.t,
+        x: 0.25 * a.x + 0.75 * b.x,
+        y: 0.25 * a.y + 0.75 * b.y,
+      });
+    }
+    next.push(pts[pts.length - 1]);
+    pts = next;
+  }
+  return pts;
+}
+
+/** Subtle ~1 s smoothed path; color encodes age (jet: old blue → new red). */
+function drawTrail(cx, cy, scale, ui) {
+  const now = performance.now();
+  while (trail.length && now - trail[0].t > TRAIL_MS) trail.shift();
+  if (trail.length < 2) return;
+  // Map raw mm → display mm with current boundary/response, then to pixels.
+  const mappedSamples = trail.map((s) => {
+    const m = mapDisplacement(s.x, s.y);
+    return { t: s.t, x: m.x, y: m.y };
+  });
+  const smooth = chaikinSmooth(mappedSamples, 2);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (let i = 1; i < smooth.length; i++) {
+    const a = smooth[i - 1];
+    const b = smooth[i];
+    const freshness = Math.max(0, Math.min(1, 1 - (now - b.t) / TRAIL_MS));
+    const alpha = 0.12 + 0.48 * freshness;
+    const ax = cx + a.x * scale;
+    const ay = cy - a.y * scale;
+    const bx = cx + b.x * scale;
+    const by = cy - b.y * scale;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.strokeStyle = rgba(jetRgb(freshness), alpha);
+    ctx.lineWidth = Math.max(1.5, 2.5 * ui);
+    ctx.stroke();
+  }
+}
+
 function draw() {
   requestAnimationFrame(draw);
   const { w, h } = viewportSize();
@@ -172,10 +339,10 @@ function draw() {
 
   const scale = screenScale(w, h);
   const { guide, boundary } = displayLimits();
-  const guideR = guide * scale;
   const boundaryR = boundary * scale;
-  // Chrome (crosshair, stroke, dot) tracks the fitted field size.
-  const ui = Math.max(0.55, Math.min(1.35, guideR / 200));
+  // Chrome tracks the fitted outer field (viewport-relative), not guide mm,
+  // so raising Boundary keeps labels/strokes a consistent on-screen size.
+  const ui = Math.max(0.55, Math.min(1.35, boundaryR / 350));
 
   const now = performance.now();
   const stale = latest === null || now - latestReceivedAt > staleAfterMs;
@@ -186,7 +353,7 @@ function draw() {
     (p.tracking_state === "TRACKING_GOOD" || p.tracking_state === "TRACKING_DEGRADED");
   const waiting = !live;
 
-  drawSensitivityField(cx, cy, guideR, boundaryR, waiting, ui);
+  drawSensitivityField(cx, cy, scale, waiting, ui, guide, boundary, patientRingLabels);
 
   // Provider-visible state indicator (small, non-textual).
   stateDot.className = "state-dot";
@@ -203,6 +370,7 @@ function draw() {
   }
 
   if (waiting) {
+    trail.length = 0;
     const breath = 0.5 - 0.5 * Math.cos(((now / 1800) % 1) * Math.PI * 2);
     drawHome(cx, cy, breath, ui);
     return;
@@ -227,6 +395,17 @@ function draw() {
   const t = mapped.t * mapped.t;
   const rgb = mixRgb(core, edge, t * 0.75);
   const alpha = lerp(1.0, 0.72, t);
+
+  if (patientTrailEnabled) {
+    const last = trail[trail.length - 1];
+    // Store raw feedback mm; remap + project every frame with current scale/boundary.
+    if (!last || Math.hypot(x - last.x, y - last.y) > 0.05) {
+      trail.push({ t: now, x, y });
+    } else {
+      last.t = now;
+    }
+    drawTrail(cx, cy, scale, ui);
+  }
 
   ctx.beginPath();
   ctx.arc(dotX, dotY, 14 * ui, 0, Math.PI * 2);

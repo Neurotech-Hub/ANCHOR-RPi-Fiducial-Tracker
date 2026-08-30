@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "headtrack"
-version = "0.1.0"
+# Single source of truth: src/headtrack/__init__.py (__version__)
+version = { attr = "headtrack.__version__" }
 description = "Head motion fiducial tracking system (Raspberry Pi 5 + IR camera + retroreflective fiducials)"
 readme = "README.md"
 requires-python = ">=3.11"

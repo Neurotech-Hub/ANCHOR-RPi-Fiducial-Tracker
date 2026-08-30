@@ -145,17 +145,52 @@ el("btnReset").onclick = () => {
 
 /* ---------------- camera / detector controls ---------------- */
 
-el("applyCamera").onclick = async () => {
-  try {
-    await apiSend("/api/camera/controls", "PUT", {
-      exposure_us: parseInt(el("exposure").value, 10) || null,
-      analogue_gain: parseFloat(el("gain").value) || null,
-    });
-    showMessage("camera controls applied", false);
-  } catch (e) {
-    showMessage(e.message);
+/** Apply on blur / change (Enter), skipping no-op repeats from blur+change. */
+function bindCommit(ids, applyFn) {
+  let lastKey = null;
+  let inflight = false;
+  const commit = async () => {
+    const key = ids.map((id) => el(id).value).join("\0");
+    if (key === lastKey || inflight) return;
+    inflight = true;
+    try {
+      await applyFn();
+      lastKey = key;
+    } catch (e) {
+      showMessage(e.message);
+    } finally {
+      inflight = false;
+    }
+  };
+  for (const id of ids) {
+    const node = el(id);
+    node.addEventListener("change", commit);
+    node.addEventListener("blur", commit);
   }
-};
+  return {
+    /** Seed so the first blur after loadConfig does not re-PUT identical values. */
+    sync() {
+      lastKey = ids.map((id) => el(id).value).join("\0");
+    },
+  };
+}
+
+const cameraCommit = bindCommit(["exposure", "gain"], async () => {
+  await apiSend("/api/camera/controls", "PUT", {
+    exposure_us: parseInt(el("exposure").value, 10) || null,
+    analogue_gain: parseFloat(el("gain").value) || null,
+  });
+});
+
+const detectorCommit = bindCommit(["minArea", "maxArea", "minCirc"], async () => {
+  await apiSend("/api/config", "PUT", {
+    detector: {
+      min_area_px: parseFloat(el("minArea").value),
+      max_area_px: parseFloat(el("maxArea").value),
+      min_circularity: parseFloat(el("minCirc").value),
+    },
+  });
+});
 
 /* Simulator fixture selector (hidden on picamera2). */
 let fixtureOptionsLoaded = false;
@@ -222,21 +257,6 @@ el("threshold").oninput = () => {
       showMessage(e.message);
     }
   }, 200);
-};
-
-el("applyDetector").onclick = async () => {
-  try {
-    await apiSend("/api/config", "PUT", {
-      detector: {
-        min_area_px: parseFloat(el("minArea").value),
-        max_area_px: parseFloat(el("maxArea").value),
-        min_circularity: parseFloat(el("minCirc").value),
-      },
-    });
-    showMessage("detector config applied", false);
-  } catch (e) {
-    showMessage(e.message);
-  }
 };
 
 /* ---------------- environments (named detector + camera presets) ---------------- */
@@ -409,6 +429,9 @@ async function refreshStatus() {
       el("exposure").value = ctl.exposure_us;
     if (document.activeElement !== el("gain") && ctl.analogue_gain != null)
       el("gain").value = ctl.analogue_gain;
+    if (document.activeElement !== el("exposure") && document.activeElement !== el("gain")) {
+      cameraCommit.sync();
+    }
     updateMarkerStats(s.marker_stats);
     // Keep the fixture dropdown in sync when options first load or source changes.
     if (!fixtureOptionsLoaded) {
@@ -437,6 +460,14 @@ async function loadConfig() {
     el("minArea").value = c.detector.min_area_px;
     el("maxArea").value = c.detector.max_area_px;
     el("minCirc").value = c.detector.min_circularity;
+    detectorCommit.sync();
+    const boundaryEl = el("patientBoundary");
+    if (boundaryEl && c.feedback?.boundary_mm != null) {
+      if (document.activeElement !== boundaryEl) {
+        boundaryEl.value = c.feedback.boundary_mm;
+      }
+      patientBoundaryCommit?.sync();
+    }
   } catch (e) {
     console.error(e);
   }
@@ -445,9 +476,178 @@ async function loadConfig() {
 loadConfig();
 loadEnvironments();
 loadFixtureOptions();
+loadAppCredit();
 refreshStatus();
 setInterval(refreshStatus, 2000);
 refreshButtons();
+
+/* ---------------- overlay draw toggles ---------------- */
+
+let patientBoundaryCommit = null;
+
+(function initOverlayOptions() {
+  const skeleton = el("ovSkeleton");
+  const numbers = el("ovNumbers");
+  const statistics = el("ovStatistics");
+  const providerTrail = el("ovProviderTrail");
+  const patientTrail = el("ovPatientTrail");
+  const patientRingLabels = el("ovPatientRingLabels");
+  const patientBoundary = el("patientBoundary");
+  if (!skeleton || !numbers || !statistics || !providerTrail || !patientTrail || !patientRingLabels || !patientBoundary) {
+    return;
+  }
+
+  const KEY = "anchor.provider.overlay";
+  const defaults = {
+    provider: { skeleton: true, numbers: true, statistics: false, trail: false },
+    patient: { trail: false, ring_labels: false },
+  };
+
+  function normalize(raw) {
+    // Migrate flat v1 prefs ({skeleton, numbers, statistics}) if present.
+    if (raw && (raw.provider || raw.patient)) {
+      return {
+        provider: { ...defaults.provider, ...(raw.provider || {}) },
+        patient: { ...defaults.patient, ...(raw.patient || {}) },
+      };
+    }
+    if (raw && (raw.skeleton != null || raw.numbers != null || raw.statistics != null)) {
+      return {
+        provider: {
+          ...defaults.provider,
+          skeleton: raw.skeleton ?? defaults.provider.skeleton,
+          numbers: raw.numbers ?? defaults.provider.numbers,
+          statistics: raw.statistics ?? defaults.provider.statistics,
+        },
+        patient: { ...defaults.patient },
+      };
+    }
+    return {
+      provider: { ...defaults.provider },
+      patient: { ...defaults.patient },
+    };
+  }
+
+  function readLocal() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (!raw) return normalize(null);
+      return normalize(JSON.parse(raw));
+    } catch (_) {
+      return normalize(null);
+    }
+  }
+
+  function applyToUi(opts) {
+    skeleton.checked = !!opts.provider.skeleton;
+    numbers.checked = !!opts.provider.numbers;
+    statistics.checked = !!opts.provider.statistics;
+    providerTrail.checked = !!opts.provider.trail;
+    patientTrail.checked = !!opts.patient.trail;
+    patientRingLabels.checked = !!opts.patient.ring_labels;
+  }
+
+  function currentFromUi() {
+    return {
+      provider: {
+        skeleton: skeleton.checked,
+        numbers: numbers.checked,
+        statistics: statistics.checked,
+        trail: providerTrail.checked,
+      },
+      patient: {
+        trail: patientTrail.checked,
+        ring_labels: patientRingLabels.checked,
+      },
+    };
+  }
+
+  async function push(opts) {
+    localStorage.setItem(KEY, JSON.stringify(opts));
+    try {
+      await apiSend("/api/overlay", "PUT", opts);
+    } catch (e) {
+      showMessage(e.message);
+    }
+  }
+
+  applyToUi(readLocal());
+  push(currentFromUi());
+
+  for (const box of [skeleton, numbers, statistics, providerTrail, patientTrail, patientRingLabels]) {
+    box.addEventListener("change", () => push(currentFromUi()));
+  }
+
+  // Boundary is feedback config (not overlay prefs); apply on blur/change.
+  patientBoundaryCommit = bindCommit(["patientBoundary"], async () => {
+    const v = parseFloat(patientBoundary.value);
+    if (!(v > 0)) throw new Error("boundary must be > 0 mm");
+    await apiSend("/api/config", "PUT", { feedback: { boundary_mm: v } });
+  });
+  if (!patientBoundary.value) patientBoundary.value = "50";
+  patientBoundaryCommit.sync();
+})();
+
+/* ---------------- provider UI screenshot ---------------- */
+
+(function initSnapshot() {
+  const btn = el("btnSnapshot");
+  const nameEl = el("snapFilename");
+  if (!btn || !nameEl || typeof html2canvas !== "function") return;
+
+  let hideTimer = null;
+
+  function stampName() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return (
+      `anchor-provider-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}` +
+      `-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.png`
+    );
+  }
+
+  function showFilename(name) {
+    nameEl.textContent = name;
+    nameEl.classList.add("show");
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      nameEl.classList.remove("show");
+    }, 2500);
+  }
+
+  btn.addEventListener("click", async () => {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const filename = stampName();
+    try {
+      const canvas = await html2canvas(document.body, {
+        backgroundColor: getComputedStyle(document.body).backgroundColor || "#101318",
+        useCORS: true,
+        allowTaint: true,
+        scale: Math.min(window.devicePixelRatio || 1, 2),
+        logging: false,
+        // Keep the live video frames; ignore only the ephemeral filename chip.
+        ignoreElements: (node) => node === nameEl,
+      });
+      const blob = await new Promise((resolve, reject) => {
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("screenshot encode failed"))), "image/png");
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showFilename(filename);
+    } catch (e) {
+      showMessage(e.message || "screenshot failed");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
 
 /* ---------------- left metrics rail collapse ---------------- */
 

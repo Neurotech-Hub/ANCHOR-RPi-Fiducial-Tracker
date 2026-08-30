@@ -13,7 +13,7 @@ from ..config import ConfigStore
 from ..environments import EnvironmentStore, boot_values
 from ..tracking.engine import TrackingEngine
 from .routes import create_api_router, create_stream_router
-from .video import MjpegStreamer, render_overlay, render_threshold
+from .video import MjpegStreamer, OverlayOptions, render_overlay, render_threshold
 from .websocket import TrackingBroadcaster
 
 # src/headtrack/web/app.py -> parents[3] is the repo root in the src layout.
@@ -31,12 +31,14 @@ def create_app(
     if env_store is None:
         boot = boot_values(config_store.config, engine.controls.snapshot())
         env_store = EnvironmentStore(Path("var/environments"), boot)
+    overlay = OverlayOptions()
     streamer = MjpegStreamer(
         engine,
         fps=web_cfg.mjpeg_fps,
         quality=web_cfg.mjpeg_quality,
+        overlay=overlay,
         render=lambda gray, result: render_overlay(
-            gray, result, engine.headgear, engine.calibration
+            gray, result, engine.headgear, engine.calibration, overlay
         ),
     )
     # Small binary preview for threshold tuning: reduced rate/quality and
@@ -58,7 +60,7 @@ def create_app(
         engine.shutdown()
 
     app = FastAPI(title="Head Motion Tracker", lifespan=lifespan)
-    app.include_router(create_api_router(engine, config_store, env_store))
+    app.include_router(create_api_router(engine, config_store, env_store, overlay))
     app.include_router(create_stream_router(streamer, threshold_streamer))
 
     @app.websocket("/ws/tracking")

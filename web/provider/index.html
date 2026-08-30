@@ -8,8 +8,18 @@
 </head>
 <body>
   <header>
-    <h1>ANCHOR</h1>
-    <div id="calibWarning" class="warn-banner hidden">UNCALIBRATED — output is not metric</div>
+    <div class="header-left">
+      <h1>ANCHOR</h1>
+      <div id="calibWarning" class="warn-banner hidden">UNCALIBRATED — output is not metric</div>
+    </div>
+    <div class="header-center">
+      <button type="button" id="btnSnapshot" class="snap-btn" title="Save a screenshot of this interface" aria-label="Save screenshot">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+          <path fill="currentColor" d="M9 3L7.17 5H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.17L15 3H9zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2.2A2.8 2.8 0 1 0 12 10.2a2.8 2.8 0 0 0 0 5.6z"/>
+        </svg>
+      </button>
+      <span id="snapFilename" class="snap-filename" aria-live="polite"></span>
+    </div>
     <div class="header-right">
       <span id="stateBadge" class="badge">—</span>
       <span id="fps" class="fps">— FPS</span>
@@ -24,6 +34,22 @@
         <button type="button" id="debugToggle" class="debug-toggle" title="Collapse metrics">‹</button>
       </div>
       <div class="metrics-body">
+        <div class="metric-group overlay-opts">
+          <div class="overlay-opts-title">Provider overlays</div>
+          <label class="overlay-opt"><input type="checkbox" id="ovSkeleton" checked /> Skeleton</label>
+          <label class="overlay-opt"><input type="checkbox" id="ovNumbers" checked /> Numbers</label>
+          <label class="overlay-opt"><input type="checkbox" id="ovStatistics" /> Statistics</label>
+          <label class="overlay-opt"><input type="checkbox" id="ovProviderTrail" /> Trail</label>
+        </div>
+        <div class="metric-group overlay-opts">
+          <div class="overlay-opts-title">Patient overlays</div>
+          <label class="overlay-opt"><input type="checkbox" id="ovPatientTrail" /> Trail</label>
+          <label class="overlay-opt"><input type="checkbox" id="ovPatientRingLabels" /> Ring labels</label>
+          <label class="overlay-opt overlay-opt-field">Boundary
+            <input type="number" id="patientBoundary" min="1" step="1" />
+            <span class="overlay-unit">mm</span>
+          </label>
+        </div>
         <div class="metric-group">
           <div class="metric"><span>Markers</span><b id="markerCount">—</b></div>
           <div class="metric"><span>Avg area</span><b id="markerAvgArea">—</b></div>
@@ -110,10 +136,7 @@
             <label>Gain
               <input type="number" id="gain" min="1" max="64" step="0.5" />
             </label>
-          </div>
-          <div class="panel-actions">
             <span id="cameraLocked" class="locked-note hidden">locked during tracking</span>
-            <button id="applyCamera">Apply</button>
           </div>
         </div>
       </div>
@@ -124,9 +147,6 @@
             <label>Min area <input type="number" id="minArea" min="1" step="1" /></label>
             <label>Max area <input type="number" id="maxArea" min="1" step="10" /></label>
             <label>Min circularity <input type="number" id="minCirc" min="0" max="1" step="0.05" /></label>
-          </div>
-          <div class="panel-actions">
-            <button id="applyDetector">Apply</button>
           </div>
         </div>
       </div>
@@ -157,10 +177,12 @@
     <button id="btnRezero">RE-ZERO</button>
     <span id="readyHint" class="ready-hint"></span>
     <span id="message" class="message"></span>
+    <span class="footer-credit" data-app-credit></span>
     <button id="btnReset" class="new-session">NEW SESSION</button>
   </footer>
 
   <script src="/static/shared/common.js"></script>
+  <script src="/static/shared/html2canvas.min.js"></script>
   <script src="/static/provider/charts.js"></script>
   <script src="/static/provider/provider.js"></script>
 </body>

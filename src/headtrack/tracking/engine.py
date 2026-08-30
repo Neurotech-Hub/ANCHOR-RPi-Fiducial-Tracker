@@ -14,6 +14,7 @@ import time
 
 import numpy as np
 
+from .. import __version__
 from ..camera.capture import Frame, FrameSource, create_frame_source
 from ..camera.controls import CameraControlState
 from ..camera.fixtures import DEFAULT_SOURCE_ID, resolve_fixture
@@ -158,6 +159,7 @@ class TrackingEngine:
         with self._lock:
             result = self._latest
             return {
+                "version": __version__,
                 "state": self._sm.state.value,
                 "session_id": self._session.session_id if self._session else None,
                 "fps": round(result.fps, 2),
