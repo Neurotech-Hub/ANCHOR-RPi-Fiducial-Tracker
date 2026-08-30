@@ -2,14 +2,17 @@
  * Consumes only the latest WebSocket sample; superseded samples are
  * discarded and rendering happens on requestAnimationFrame (spec §20.3).
  * When tracking is lost or not yet started the dot is hidden and a soft
- * waiting cue is shown — stale movement is never displayed as live. */
+ * waiting cue is shown — stale movement is never displayed as live.
+ *
+ * Display scale is viewport-relative: the outer boundary always fits the
+ * shorter screen side so phones, tablets, and kiosk monitors all work. */
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
 const stateDot = document.getElementById("stateDot");
 
 let cfg = {
-  mm_to_screen_scale: 18.0,
+  mm_to_screen_scale: 18.0, // preferred px/mm when the viewport is large enough
   max_display_mm: 15.0,
   boundary_mm: 24.0,
   response_mm: 5.0,
@@ -36,13 +39,27 @@ connectTrackingWS(
   }
 );
 
+/** CSS-pixel viewport size (visualViewport when available — mobile chrome). */
+function viewportSize() {
+  const vv = window.visualViewport;
+  if (vv && vv.width > 0 && vv.height > 0) {
+    return { w: vv.width, h: vv.height };
+  }
+  return { w: window.innerWidth, h: window.innerHeight };
+}
+
 function resize() {
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(window.innerWidth * dpr);
-  canvas.height = Math.round(window.innerHeight * dpr);
+  const { w, h } = viewportSize();
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener("resize", resize);
+window.visualViewport?.addEventListener("resize", resize);
+window.visualViewport?.addEventListener("scroll", resize);
 resize();
 
 /** Soft radii (mm) used by the display mapping. */
@@ -51,6 +68,19 @@ function displayLimits() {
   const boundary = Math.max(cfg.boundary_mm != null ? cfg.boundary_mm : guide * 1.6, guide);
   const response = Math.max(cfg.response_mm != null ? cfg.response_mm : guide * 0.35, 1e-3);
   return { guide, boundary, response };
+}
+
+/**
+ * px per mm for the current viewport. Shrinks below the configured preference
+ * whenever the outer boundary would otherwise clip; never exceeds the preferred
+ * scale on large displays (keeps motion gain predictable on big monitors).
+ */
+function screenScale(w, h) {
+  const { boundary } = displayLimits();
+  const pad = 0.88; // use most of the shorter side, leave a thin margin
+  const fit = (Math.min(w, h) * pad) / (2 * boundary);
+  const preferred = Math.max(cfg.mm_to_screen_scale || fit, 1e-3);
+  return Math.min(preferred, fit);
 }
 
 /**
@@ -83,7 +113,7 @@ function rgba(rgb, a) {
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${a})`;
 }
 
-function drawSensitivityField(cx, cy, guideR, boundaryR, waiting) {
+function drawSensitivityField(cx, cy, guideR, boundaryR, waiting, ui) {
   // Soft radial wash: denser feel near center (higher sensitivity zone).
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, boundaryR);
   const base = waiting ? 0.07 : 0.12;
@@ -102,7 +132,7 @@ function drawSensitivityField(cx, cy, guideR, boundaryR, waiting) {
     ctx.beginPath();
     ctx.arc(cx, cy, guideR * f, 0, Math.PI * 2);
     ctx.strokeStyle = `rgba(140, 185, 240, ${0.32 * (1.15 - f)})`;
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = 1.25 * ui;
     ctx.stroke();
   }
 
@@ -110,23 +140,23 @@ function drawSensitivityField(cx, cy, guideR, boundaryR, waiting) {
   ctx.beginPath();
   ctx.arc(cx, cy, guideR, 0, Math.PI * 2);
   ctx.strokeStyle = waiting ? "rgba(120, 155, 195, 0.85)" : "#6a8fbc";
-  ctx.lineWidth = 2.25;
+  ctx.lineWidth = 2.25 * ui;
   ctx.stroke();
 
   // Soft outer boundary (absolute max).
   ctx.beginPath();
   ctx.arc(cx, cy, boundaryR, 0, Math.PI * 2);
   ctx.strokeStyle = "rgba(120, 155, 195, 0.55)";
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([6, 8]);
+  ctx.lineWidth = 1.5 * ui;
+  ctx.setLineDash([6 * ui, 8 * ui]);
   ctx.stroke();
   ctx.setLineDash([]);
 }
 
-function drawHome(cx, cy, pulse) {
-  const arm = 18 + pulse * 2;
+function drawHome(cx, cy, pulse, ui) {
+  const arm = (18 + pulse * 2) * ui;
   ctx.strokeStyle = `rgba(160, 205, 255, ${0.88 + pulse * 0.12})`;
-  ctx.lineWidth = 3.25;
+  ctx.lineWidth = 3.25 * ui;
   ctx.beginPath();
   ctx.moveTo(cx - arm, cy); ctx.lineTo(cx + arm, cy);
   ctx.moveTo(cx, cy - arm); ctx.lineTo(cx, cy + arm);
@@ -135,16 +165,17 @@ function drawHome(cx, cy, pulse) {
 
 function draw() {
   requestAnimationFrame(draw);
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const { w, h } = viewportSize();
   const cx = w / 2;
   const cy = h / 2;
   ctx.clearRect(0, 0, w, h);
 
-  const scale = cfg.mm_to_screen_scale;
+  const scale = screenScale(w, h);
   const { guide, boundary } = displayLimits();
   const guideR = guide * scale;
   const boundaryR = boundary * scale;
+  // Chrome (crosshair, stroke, dot) tracks the fitted field size.
+  const ui = Math.max(0.55, Math.min(1.35, guideR / 200));
 
   const now = performance.now();
   const stale = latest === null || now - latestReceivedAt > staleAfterMs;
@@ -155,7 +186,7 @@ function draw() {
     (p.tracking_state === "TRACKING_GOOD" || p.tracking_state === "TRACKING_DEGRADED");
   const waiting = !live;
 
-  drawSensitivityField(cx, cy, guideR, boundaryR, waiting);
+  drawSensitivityField(cx, cy, guideR, boundaryR, waiting, ui);
 
   // Provider-visible state indicator (small, non-textual).
   stateDot.className = "state-dot";
@@ -173,11 +204,11 @@ function draw() {
 
   if (waiting) {
     const breath = 0.5 - 0.5 * Math.cos(((now / 1800) % 1) * Math.PI * 2);
-    drawHome(cx, cy, breath);
+    drawHome(cx, cy, breath, ui);
     return;
   }
 
-  drawHome(cx, cy, 0);
+  drawHome(cx, cy, 0, ui);
 
   let x = p.patient_feedback.x_mm;
   let y = p.patient_feedback.y_mm;
@@ -198,13 +229,13 @@ function draw() {
   const alpha = lerp(1.0, 0.72, t);
 
   ctx.beginPath();
-  ctx.arc(dotX, dotY, 14, 0, Math.PI * 2);
+  ctx.arc(dotX, dotY, 14 * ui, 0, Math.PI * 2);
   ctx.fillStyle = rgba(rgb, alpha);
   ctx.fill();
 
   // Soft halo that fades with eccentricity.
   ctx.beginPath();
-  ctx.arc(dotX, dotY, 24, 0, Math.PI * 2);
+  ctx.arc(dotX, dotY, 24 * ui, 0, Math.PI * 2);
   ctx.fillStyle = rgba(rgb, 0.28 * (1 - t * 0.7));
   ctx.fill();
 }

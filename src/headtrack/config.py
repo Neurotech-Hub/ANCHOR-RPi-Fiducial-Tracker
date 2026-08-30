@@ -104,6 +104,7 @@ class FeedbackConfig(BaseModel):
     reference_point_mm: list[float] = [0.0, 0.0, -50.0]
     x_axis: list[float] = [1.0, 0.0, 0.0]
     y_axis: list[float] = [0.0, 1.0, 0.0]
+    # Preferred px/mm on large screens; patient UI shrinks to fit smaller viewports.
     mm_to_screen_scale: float = 18.0
     invert_x: bool = False
     invert_y: bool = False

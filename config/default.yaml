@@ -103,6 +103,7 @@ feedback:
   reference_point_mm: [0.0, 0.0, -50.0]
   x_axis: [1.0, 0.0, 0.0]
   y_axis: [0.0, 1.0, 0.0]
+  # Preferred px/mm on large screens; patient UI shrinks to fit smaller viewports.
   mm_to_screen_scale: 18.0
   invert_x: false
   invert_y: false
