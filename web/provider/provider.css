@@ -97,6 +97,54 @@ header h1 { font-size: 15px; letter-spacing: 2px; margin: 0; flex: 0 0 auto; }
   border-radius: 4px;
 }
 
+/* Tracking mode tabs (Fiducial | IMU) */
+.mode-tabs {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+.mode-tab {
+  padding: 4px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  cursor: pointer;
+}
+.mode-tab + .mode-tab { border-left: 1px solid var(--border); }
+.mode-tab:hover { color: var(--text); background: var(--bg); }
+.mode-tab.active { background: var(--accent); color: #082033; }
+.mode-tab:disabled { opacity: 0.6; cursor: wait; }
+
+/* Mode-scoped visibility: fiducial-only elements disappear in IMU mode and
+ * vice versa. !important wins over element display types but not inline
+ * styles used by unrelated toggles. */
+body.mode-imu .fiducial-only { display: none !important; }
+body:not(.mode-imu) .imu-only { display: none !important; }
+
+/* IMU device panel */
+.imu-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 1.2em;
+}
+.imu-hint.err { color: var(--bad); }
+.imu-hint.ok { color: var(--good); }
+.imu-detail {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
+.imu-detail .ok { color: var(--good); }
+.imu-detail .err { color: var(--bad); }
+
 .badge {
   padding: 3px 12px;
   border-radius: 4px;
@@ -298,6 +346,10 @@ body.split-dragging {
   flex-direction: column;
   gap: 6px;
 }
+body.mode-imu .video-pane .chart-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 .chart-panel {
   flex: 1 1 0;
   min-height: 0;
@@ -458,9 +510,8 @@ body.split-dragging {
 }
 .panel-block {
   padding-bottom: 4px;
-  border-bottom: 1px solid var(--border);
 }
-.panel-block:last-child { border-bottom: none; padding-bottom: 0; }
+.panel-block:last-child { padding-bottom: 0; }
 .panel-block h2 { font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); margin: 0 0 3px; }
 .panel-row {
   display: flex;
@@ -556,18 +607,27 @@ body.split-dragging {
 .marker-chip.visible { border-color: var(--good); color: var(--good); }
 
 footer {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   padding: 10px 16px;
   background: var(--panel);
   border-top: 1px solid var(--border);
 }
+.footer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 0 0 auto;
+}
 .footer-credit {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   font-size: 11px;
   letter-spacing: 0.02em;
   color: var(--muted);
@@ -590,8 +650,21 @@ button.primary { background: var(--good); color: #06280f; border-color: var(--go
 button.danger { background: var(--bad); color: #fff; border-color: var(--bad); }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.message { color: var(--warn); font-size: 12px; margin-left: 8px; }
-.ready-hint { color: var(--muted); font-size: 12px; margin-left: 4px; }
-.new-session { margin-left: auto; }
+.message {
+  color: var(--warn);
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ready-hint {
+  color: var(--muted);
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .locked-note { color: var(--warn); font-size: 11px; }
 .hidden { display: none !important; }

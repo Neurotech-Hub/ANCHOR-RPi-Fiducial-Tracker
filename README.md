@@ -20,6 +20,8 @@ motion-monitoring device.**
 - CSV/JSON session logging (no video recording)
 - Runs fully on a development machine (no camera) using a synthetic frame
   source (and optional `var/fixtures/` still-frame sets)
+- Alternative **IMU mode**: Movesense HR2 accelerometer + gyro over BLE
+  (provider Fiducial | IMU tabs), rotation-only tracking in degrees
 
 ## Quick start (development machine, no hardware)
 
@@ -111,6 +113,39 @@ tests/               unit tests + synthetic simulator
 docs/                specification and engineering docs
 var/                 (gitignored) calibration, sessions, environments, fixtures, logs
 ```
+
+## IMU mode (Movesense HR2)
+
+An alternative tracking mode using a Movesense sensor's accelerometer + gyro
+streamed over BLE — no camera, no fiducials. Select it with the
+**Fiducial | IMU** tabs in the provider header (or `PUT /api/mode`);
+switching stops any active session and swaps the pipeline at runtime.
+
+- **Requirements:** Movesense sensor with stock firmware ≥ 2.3 (built-in
+  [GATT SensorData Protocol](https://www.movesense.com/docs/esw/gatt_sensordata_protocol/)).
+  BLE via `bleak` works on macOS (CoreBluetooth) and Raspberry Pi (BlueZ).
+- **Pipeline:** subscribe `/Meas/IMU6/<rate>` → complementary-filter fusion
+  (gyro integration + gravity correction) → relative roll/pitch/yaw vs a
+  baseline captured while the head is still (also estimates gyro bias) →
+  One Euro filtering → degree-based patient feedback and charts.
+- **Output is rotation-only, in degrees.** There is no translation and no
+  metric position — double-integrated accelerometer position drifts within
+  seconds and is not attempted.
+- **Yaw drift:** without a magnetometer, yaw (rotation about gravity) is
+  gyro-integrated relative to the baseline and drifts slowly. RE-ZERO
+  recaptures the baseline; an optional `imu.fusion.yaw_decay_s` leak can pull
+  yaw back toward zero (disabled by default — it also decays real yaw).
+- **Config:** `imu:` section in `config/default.yaml` (device, sample rate,
+  baseline gates, fusion constants, and degree-based `imu.feedback` display
+  scaling used by the patient page in IMU mode).
+- Sessions log an IMU CSV schema (`sample_id`, raw/filtered angles, effective
+  rotation, angular velocity, patient x/y in degrees) and record
+  `tracking_mode: imu` in `metadata.json`.
+
+Default patient mapping assumes a **left-temple** mount (sensor on the
+left, pointing away from the scalp): pitch = head turn (screen X), roll =
+nod (screen Y). A forehead mount would instead use `x_source: yaw` and
+`y_source: pitch`. `imu.feedback.invert_x` / `invert_y` flip a mapped axis.
 
 ## Headgear geometry
 

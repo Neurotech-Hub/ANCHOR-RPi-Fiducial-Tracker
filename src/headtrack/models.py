@@ -148,6 +148,15 @@ class TrackingResult:
     locked: bool = False
     search_pose: RigidTransform | None = None  # best hypothesis T_CH
     search_confidence: float | None = None
+    # Tracking mode ("fiducial" | "imu"). IMU results carry rotation-only
+    # output in degrees; translation fields stay unset.
+    mode: str = "fiducial"
+    effective_rotation_deg: float | None = None
+    raw_effective_rotation_deg: float | None = None
+    angular_velocity_dps: float | None = None
+    patient_x_deg: float | None = None
+    patient_y_deg: float | None = None
+    imu: dict | None = None  # BLE connection snapshot (IMU mode)
 
 
 class CalibrationError(RuntimeError):

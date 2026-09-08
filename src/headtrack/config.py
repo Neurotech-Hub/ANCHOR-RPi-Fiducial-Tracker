@@ -100,6 +100,75 @@ class MotionConfig(BaseModel):
     envelope_radius_mm: float = 100.0
 
 
+class IMUFusionConfig(BaseModel):
+    """Complementary-filter fusion parameters (IMU mode)."""
+
+    # Time constant of the accelerometer gravity correction. Larger = trust
+    # the gyro longer (less accel jitter, slower drift correction).
+    accel_time_constant_s: float = 2.0
+    # Accel magnitude gate: correction only applies when |acc| is within this
+    # fraction of 1 g (suppresses correction during linear acceleration).
+    accel_gate_g: float = 0.25
+    # Continuous gyro-bias re-estimation: while a rolling window of readings
+    # is quiet (std below bias_still_dps), the bias slowly tracks the window
+    # mean with this time constant — cancels residual drift whenever the
+    # head is still. 0 disables (bias then comes only from BASELINING).
+    bias_update_s: float = 20.0
+    bias_still_dps: float = 1.5
+    # A "still" mean further than this from the current bias is treated as a
+    # real slow rotation and ignored (never absorbed into the bias).
+    bias_max_step_dps: float = 3.0
+    # Optional exponential decay of the yaw component toward the baseline
+    # (counteracts gyro-integration drift). 0 disables.
+    yaw_decay_s: float = 0.0
+
+
+class IMUFeedbackConfig(BaseModel):
+    """Degree-based patient feedback mapping (IMU mode)."""
+
+    # Which relative rotation drives each screen axis.
+    # Left-temple mount (sensor on the left, pointing away from the scalp):
+    #   pitch = head turn (left/right), roll = nod (up/down).
+    # Forehead mount would instead use x_source: yaw, y_source: pitch.
+    x_source: Literal["roll", "pitch", "yaw"] = "pitch"
+    y_source: Literal["roll", "pitch", "yaw"] = "roll"
+    invert_x: bool = False
+    invert_y: bool = True
+    deadband_deg: float = 0.0
+    # Degree analogues of the fiducial feedback display scale.
+    deg_to_screen_scale: float = 60.0
+    max_display_deg: float = 5.0
+    boundary_deg: float | None = 20.0
+    response_deg: float | None = 2.0
+
+
+class IMUConfig(BaseModel):
+    """Movesense BLE IMU source (accelerometer + gyro over GATT SensorData)."""
+
+    # Substring matched against advertised device names ("Movesense" always
+    # required). Empty = list every Movesense in scan results.
+    device_name: str = ""
+    # Auto-connect to this address at startup when set (from a prior scan).
+    device_address: str = ""
+    sample_rate_hz: Literal[13, 26, 52, 104, 208] = 52
+    scan_timeout_s: float = 5.0
+    # Sample freshness gates (ms since last received sample).
+    stale_after_ms: int = 500
+    lost_after_ms: int = 2000
+    # Baseline capture: gyro bias + zero orientation while the head is still.
+    baseline_s: float = 2.0
+    baseline_max_s: float = 10.0
+    baseline_stability_dps: float = 3.0
+    # When true, published angles are relative to the mean orientation over
+    # the last rolling_baseline_s seconds (high-pass: held poses decay to
+    # zero; shifts shorter than the window remain). When false, angles are
+    # relative to the connect-time / session still-capture baseline.
+    rolling_baseline: bool = False
+    rolling_baseline_s: float = Field(default=3.0, ge=0.5, le=30.0)
+    fusion: IMUFusionConfig = IMUFusionConfig()
+    feedback: IMUFeedbackConfig = IMUFeedbackConfig()
+
+
 class FeedbackConfig(BaseModel):
     reference_point_mm: list[float] = [0.0, 0.0, -50.0]
     x_axis: list[float] = [1.0, 0.0, 0.0]
@@ -136,6 +205,8 @@ class LoggingConfig(BaseModel):
 
 
 class AppConfig(BaseModel):
+    # Tracking mode: camera + fiducial constellation, or BLE IMU (Movesense).
+    mode: Literal["fiducial", "imu"] = "fiducial"
     camera: CameraConfig = CameraConfig()
     calibration: CalibrationConfig = CalibrationConfig()
     headgear: HeadgearConfig = HeadgearConfig()
@@ -147,6 +218,7 @@ class AppConfig(BaseModel):
     filter: FilterConfig = FilterConfig()
     motion: MotionConfig = MotionConfig()
     feedback: FeedbackConfig = FeedbackConfig()
+    imu: IMUConfig = IMUConfig()
     web: WebConfig = WebConfig()
     logging: LoggingConfig = LoggingConfig()
 
@@ -165,6 +237,9 @@ def load_config(path: str | Path | None = None) -> AppConfig:
     env_source = os.environ.get("HEADTRACK_CAMERA_SOURCE")
     if env_source:
         cfg.camera.source = env_source  # type: ignore[assignment]
+    env_mode = os.environ.get("HEADTRACK_MODE")
+    if env_mode:
+        cfg.mode = env_mode  # type: ignore[assignment]
     return cfg
 
 
@@ -178,7 +253,7 @@ class ConfigStore:
     # Sections that may be updated at runtime through the API.
     RUNTIME_SECTIONS = (
         "detector", "association", "pose", "constellation",
-        "tracking", "filter", "motion", "feedback",
+        "tracking", "filter", "motion", "feedback", "imu",
     )
 
     def __init__(self, config: AppConfig):
@@ -199,7 +274,13 @@ class ConfigStore:
                     raise ValueError(f"section '{section}' is not runtime-updatable")
                 if not isinstance(values, dict):
                     raise ValueError(f"section '{section}' must be an object")
-                data[section].update(values)
+                for key, value in values.items():
+                    # Merge nested objects (e.g. imu.feedback) instead of
+                    # replacing them so partial updates keep sibling keys.
+                    if isinstance(value, dict) and isinstance(data[section].get(key), dict):
+                        data[section][key].update(value)
+                    else:
+                        data[section][key] = value
             new_cfg = AppConfig(**data)
             new_cfg.source_path = self._config.source_path
             self._config = new_cfg

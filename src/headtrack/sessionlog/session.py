@@ -21,11 +21,19 @@ _SENTINEL = object()
 
 
 class SessionLogger:
-    def __init__(self, session_id: str, directory: str | Path, metadata: dict, queue_size: int = 2000):
+    def __init__(
+        self,
+        session_id: str,
+        directory: str | Path,
+        metadata: dict,
+        queue_size: int = 2000,
+        columns: list[str] | None = None,
+    ):
         self.session_id = session_id
         self.directory = Path(directory) / session_id
         self.directory.mkdir(parents=True, exist_ok=True)
         self._metadata = metadata
+        self._columns = columns if columns is not None else CSV_COLUMNS
         self._queue: queue.Queue = queue.Queue(maxsize=queue_size)
         self._dropped = 0
         self._written = 0
@@ -89,7 +97,7 @@ class SessionLogger:
         events_path = self.directory / "events.jsonl"
         try:
             with open(csv_path, "w", newline="") as csv_file, open(events_path, "a") as events_file:
-                writer = csv.DictWriter(csv_file, fieldnames=CSV_COLUMNS, extrasaction="ignore")
+                writer = csv.DictWriter(csv_file, fieldnames=self._columns, extrasaction="ignore")
                 writer.writeheader()
                 while True:
                     item = self._queue.get()

@@ -14,17 +14,40 @@ import logging
 
 from fastapi import WebSocket
 
-from ..models import TrackingResult
-from ..tracking.engine import TrackingEngine
+from ..models import Pose6DOF, TrackingResult
 
 log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 
 
+def _pose_dict(pose: Pose6DOF | None, imu_mode: bool) -> dict | None:
+    """Pose as JSON; IMU mode is rotation-only so translations are null."""
+    if pose is None:
+        return None
+    d = pose.as_dict()
+    if imu_mode:
+        d["x_mm"] = d["y_mm"] = d["z_mm"] = None
+    return d
+
+
 def build_packet(result: TrackingResult) -> dict:
+    imu_mode = result.mode == "imu"
+    if imu_mode:
+        patient = (
+            {"x_deg": result.patient_x_deg, "y_deg": result.patient_y_deg}
+            if result.patient_x_deg is not None
+            else None
+        )
+    else:
+        patient = (
+            {"x_mm": result.patient_x_mm, "y_mm": result.patient_y_mm}
+            if result.patient_x_mm is not None
+            else None
+        )
     return {
         "schema_version": SCHEMA_VERSION,
+        "tracking_mode": result.mode,
         "session_id": result.session_id,
         "frame_id": result.frame_id,
         "timestamp_monotonic_s": result.timestamp_monotonic_s,
@@ -39,14 +62,13 @@ def build_packet(result: TrackingResult) -> dict:
             "locked": result.locked,
             "confidence": result.search_confidence,
         },
-        "raw_pose": result.raw_pose.as_dict() if result.raw_pose else None,
-        "filtered_pose": result.filtered_pose.as_dict() if result.filtered_pose else None,
+        "raw_pose": _pose_dict(result.raw_pose, imu_mode),
+        "filtered_pose": _pose_dict(result.filtered_pose, imu_mode),
         "effective_motion_mm": result.effective_motion_mm,
-        "patient_feedback": (
-            {"x_mm": result.patient_x_mm, "y_mm": result.patient_y_mm}
-            if result.patient_x_mm is not None
-            else None
-        ),
+        "effective_rotation_deg": result.effective_rotation_deg,
+        "angular_velocity_dps": result.angular_velocity_dps,
+        "patient_feedback": patient,
+        "imu": result.imu,
         "fps": round(result.fps, 2),
         "timing_ms": {
             "detect": result.timing.detect_ms,
@@ -58,7 +80,9 @@ def build_packet(result: TrackingResult) -> dict:
 
 
 class TrackingBroadcaster:
-    def __init__(self, engine: TrackingEngine, poll_interval_s: float = 0.01):
+    def __init__(self, engine, poll_interval_s: float = 0.01):
+        """``engine`` is anything exposing ``latest() -> (version, result)``
+        (a TrackingEngine, IMUTrackingEngine, or ModeManager)."""
         self._engine = engine
         self._poll_interval_s = poll_interval_s
         self._clients: set[WebSocket] = set()

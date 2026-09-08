@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..config import ConfigStore
 from ..environments import EnvironmentStore, boot_values
+from ..modes import ModeManager
 from ..tracking.engine import TrackingEngine
 from .routes import create_api_router, create_stream_router
 from .video import MjpegStreamer, OverlayOptions, render_overlay, render_threshold
@@ -26,7 +27,14 @@ def create_app(
     engine: TrackingEngine,
     config_store: ConfigStore,
     env_store: EnvironmentStore | None = None,
+    imu_engine=None,
+    initial_mode: str | None = None,
 ) -> FastAPI:
+    manager = ModeManager(
+        engine,
+        imu=imu_engine,
+        initial=initial_mode or ("fiducial" if imu_engine is None else config_store.config.mode),
+    )
     web_cfg = config_store.config.web
     if env_store is None:
         boot = boot_values(config_store.config, engine.controls.snapshot())
@@ -49,18 +57,18 @@ def create_app(
         quality=70,
         render=lambda gray, result: render_threshold(gray, config_store.config.detector),
     )
-    broadcaster = TrackingBroadcaster(engine)
+    broadcaster = TrackingBroadcaster(manager)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        engine.start()
+        manager.start()
         await broadcaster.start()
         yield
         await broadcaster.stop()
-        engine.shutdown()
+        manager.shutdown()
 
     app = FastAPI(title="Head Motion Tracker", lifespan=lifespan)
-    app.include_router(create_api_router(engine, config_store, env_store, overlay))
+    app.include_router(create_api_router(manager, config_store, env_store, overlay))
     app.include_router(create_stream_router(streamer, threshold_streamer))
 
     @app.websocket("/ws/tracking")

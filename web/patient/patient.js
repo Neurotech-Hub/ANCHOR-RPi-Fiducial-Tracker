@@ -21,6 +21,14 @@ let cfg = {
   boundary_mm: 50.0,
   response_mm: 5.0,
 };
+// IMU mode: rotation-only feedback in degrees (imu.feedback config section).
+let imuCfg = {
+  deg_to_screen_scale: 60.0,
+  max_display_deg: 5.0,
+  boundary_deg: 20.0,
+  response_deg: 2.0,
+};
+let trackingMode = "fiducial"; // from the latest packet's tracking_mode
 let staleAfterMs = 500;
 let patientTrailEnabled = false;
 let patientRingLabels = false;
@@ -35,6 +43,7 @@ let latestReceivedAt = 0;   // performance.now() at receipt
 apiGet("/api/config")
   .then((c) => {
     cfg = { ...cfg, ...c.feedback };
+    if (c.imu && c.imu.feedback) imuCfg = { ...imuCfg, ...c.imu.feedback };
     staleAfterMs = c.web.stale_after_ms;
   })
   .catch(() => {});
@@ -46,6 +55,7 @@ async function refreshPatientPrefs() {
     patientRingLabels = !!(o.patient && o.patient.ring_labels);
     if (!patientTrailEnabled) trail.length = 0;
     if (c.feedback) cfg = { ...cfg, ...c.feedback };
+    if (c.imu && c.imu.feedback) imuCfg = { ...imuCfg, ...c.imu.feedback };
     if (c.web && c.web.stale_after_ms != null) staleAfterMs = c.web.stale_after_ms;
   } catch (_) { /* keep last known */ }
 }
@@ -58,6 +68,10 @@ connectTrackingWS(
   (p) => {
     latest = p;
     latestReceivedAt = performance.now();
+    if (p.tracking_mode && p.tracking_mode !== trackingMode) {
+      trackingMode = p.tracking_mode;
+      trail.length = 0; // units changed (mm <-> deg): drop stale samples
+    }
   },
   (status) => {
     if (status === "disconnected") latest = null;
@@ -87,24 +101,41 @@ window.visualViewport?.addEventListener("resize", resize);
 window.visualViewport?.addEventListener("scroll", resize);
 resize();
 
-/** Soft radii (mm) used by the display mapping. */
+/** Soft radii used by the display mapping — mm (fiducial) or deg (IMU). */
 function displayLimits() {
+  if (trackingMode === "imu") {
+    const guide = Math.max(imuCfg.max_display_deg || 5, 1e-3);
+    const boundary = Math.max(
+      imuCfg.boundary_deg != null ? imuCfg.boundary_deg : guide * 1.6, guide
+    );
+    const response = Math.max(
+      imuCfg.response_deg != null ? imuCfg.response_deg : guide * 0.35, 1e-3
+    );
+    return { guide, boundary, response };
+  }
   const guide = Math.max(cfg.max_display_mm || 15, 1e-3);
   const boundary = Math.max(cfg.boundary_mm != null ? cfg.boundary_mm : guide * 1.6, guide);
   const response = Math.max(cfg.response_mm != null ? cfg.response_mm : guide * 0.35, 1e-3);
   return { guide, boundary, response };
 }
 
+/** Unit suffix for ring labels ("mm" of motion or "°" of head rotation). */
+function displayUnit() {
+  return trackingMode === "imu" ? "°" : " mm";
+}
+
 /**
- * px per mm for the current viewport. Outer boundary always fits the shorter
- * side (100% responsive field); never exceeds the preferred scale on large
- * displays so motion gain stays predictable on big monitors.
+ * px per unit (mm or deg) for the current viewport. Outer boundary always
+ * fits the shorter side (100% responsive field); never exceeds the preferred
+ * scale on large displays so motion gain stays predictable on big monitors.
  */
 function screenScale(w, h) {
   const { boundary } = displayLimits();
   const pad = 0.88; // use most of the shorter side, leave a thin margin
   const fit = (Math.min(w, h) * pad) / (2 * boundary);
-  const preferred = Math.max(cfg.mm_to_screen_scale || fit, 1e-3);
+  const preferredCfg =
+    trackingMode === "imu" ? imuCfg.deg_to_screen_scale : cfg.mm_to_screen_scale;
+  const preferred = Math.max(preferredCfg || fit, 1e-3);
   return Math.min(preferred, fit);
 }
 
@@ -180,7 +211,7 @@ function drawSensitivityField(cx, cy, scale, waiting, ui, guideMm, boundaryMm, s
 
   function formatMm(mm) {
     const v = Math.round(mm * 10) / 10;
-    return `${Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)} mm`;
+    return `${Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)}${displayUnit()}`;
   }
 
   function labelAt(radius, text, alpha) {
@@ -378,10 +409,18 @@ function draw() {
 
   drawHome(cx, cy, 0, ui);
 
-  let x = p.patient_feedback.x_mm;
-  let y = p.patient_feedback.y_mm;
-  if (cfg.invert_x) x = -x;
-  if (cfg.invert_y) y = -y;
+  // IMU packets carry degrees (inversion applied server-side); fiducial
+  // packets carry mm with client-side inversion preserved.
+  let x, y;
+  if (trackingMode === "imu") {
+    x = p.patient_feedback.x_deg;
+    y = p.patient_feedback.y_deg;
+  } else {
+    x = p.patient_feedback.x_mm;
+    y = p.patient_feedback.y_mm;
+    if (cfg.invert_x) x = -x;
+    if (cfg.invert_y) y = -y;
+  }
 
   const mapped = mapDisplacement(x, y);
   // +y feedback (superior) moves the dot up on screen.

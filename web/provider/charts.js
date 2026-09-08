@@ -6,9 +6,11 @@
 const CHART_WINDOW_MS = 30000;
 const CHART_GRID_MS = 5000;
 const CHART_ACTIVE_STATES = new Set(["BASELINING", "TRACKING_GOOD", "TRACKING_DEGRADED", "LOST"]);
+const IMU_CHART_STATES = new Set(["READY", "BASELINING", "TRACKING_GOOD", "TRACKING_DEGRADED", "LOST"]);
 
-const chartBuffer = []; // {t, x, y, z, motion, roll, pitch, yaw}
+const chartBuffer = []; // {t, x, y, z, motion, roll, pitch, yaw, effrot, angvel}
 let chartFrozenAt = null; // wall time when the session ended; null while live
+let chartMode = "fiducial"; // "fiducial" | "imu" — selects panel-1 series/title
 
 const MM_SERIES = [
   { key: "x", label: "X", color: "#ef5350" },
@@ -21,16 +23,53 @@ const DEG_SERIES = [
   { key: "pitch", label: "Pitch", color: "#ab7df6" },
   { key: "yaw", label: "Yaw", color: "#2fd6c3" },
 ];
+// IMU mode replaces the mm panel: combined rotation + angular speed.
+const IMU_TOP_SERIES = [
+  { key: "effrot", label: "Rotation", color: "#f0f3f8", width: 2 },
+  { key: "angvel", label: "Ang vel", color: "#4da3ff" },
+];
 
-/* Called from provider.js for every WebSocket packet. Only appends during an
- * active session; outside one the chart freezes with the last trace held. */
+const CHART_TITLES = {
+  fiducial: { top: "Translation / motion (mm) — 30 s", bottom: "Rotation (deg) — 30 s" },
+  imu: { top: "Effective rotation (°) / angular velocity (°/s) — 30 s", bottom: "Rotation (deg) — 30 s" },
+};
+
+function chartTopSeries() {
+  return chartMode === "imu" ? IMU_TOP_SERIES : MM_SERIES;
+}
+
+/* Switch chart layout between fiducial (mm panel) and IMU (deg-only). */
+function chartsSetMode(mode) {
+  if (mode === chartMode) return;
+  chartMode = mode;
+  chartBuffer.length = 0;
+  chartFrozenAt = null;
+  const titles = CHART_TITLES[mode] || CHART_TITLES.fiducial;
+  const topTitle = document.getElementById("chartMmTitle");
+  const bottomTitle = document.getElementById("chartDegTitle");
+  if (topTitle) topTitle.textContent = titles.top;
+  if (bottomTitle) bottomTitle.textContent = titles.bottom;
+  const topLegend = document.getElementById("legendMm");
+  if (topLegend) {
+    topLegend.innerHTML = "";
+    buildLegend(topLegend, chartTopSeries());
+  }
+}
+
+/* Called from provider.js for every WebSocket packet. Fiducial traces run
+ * only during an active session; IMU plots as soon as the device is connected
+ * (READY onward) and freeze on disconnect. */
 function chartsPush(p) {
-  if (!CHART_ACTIVE_STATES.has(p.tracking_state)) {
+  const imuLive = (p.tracking_mode === "imu") && (
+    (p.imu && p.imu.connected) || IMU_CHART_STATES.has(p.tracking_state)
+  );
+  const active = chartMode === "imu" ? imuLive : CHART_ACTIVE_STATES.has(p.tracking_state);
+  if (!active) {
     if (chartFrozenAt === null && chartBuffer.length) chartFrozenAt = performance.now();
     return;
   }
   if (chartFrozenAt !== null) {
-    chartBuffer.length = 0; // new session: start a fresh window
+    chartBuffer.length = 0; // new session / reconnect: start a fresh window
     chartFrozenAt = null;
   }
   const fp = p.filtered_pose;
@@ -43,6 +82,8 @@ function chartsPush(p) {
     roll: fp ? fp.roll_deg : null,
     pitch: fp ? fp.pitch_deg : null,
     yaw: fp ? fp.yaw_deg : null,
+    effrot: p.effective_rotation_deg ?? null,
+    angvel: p.angular_velocity_dps ?? null,
   });
   const cutoff = performance.now() - CHART_WINDOW_MS - 1000;
   while (chartBuffer.length && chartBuffer[0].t < cutoff) chartBuffer.shift();
@@ -170,7 +211,7 @@ function initCharts() {
   buildLegend(document.getElementById("legendDeg"), DEG_SERIES);
 
   function frame() {
-    drawPanel(mmCanvas, MM_SERIES, 0.5);
+    drawPanel(mmCanvas, chartTopSeries(), 0.5);
     drawPanel(degCanvas, DEG_SERIES, 0.5);
     requestAnimationFrame(frame);
   }

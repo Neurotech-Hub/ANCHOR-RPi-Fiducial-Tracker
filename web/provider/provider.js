@@ -8,6 +8,7 @@ const el = (id) => document.getElementById(id);
 const TRACKING_ACTIVE = new Set(["BASELINING", "TRACKING_GOOD", "TRACKING_DEGRADED", "LOST"]);
 
 let currentState = null; // unknown until first packet/status arrives
+let currentMode = "fiducial"; // "fiducial" | "imu" from /api/status and packets
 let markerIds = [];
 let markerInfo = {}; // id -> {visible, u, v} from /api/status
 let minMarkers = 4; // refined from /api/config (tracking.min_markers)
@@ -21,6 +22,16 @@ function showMessage(text, isError = true) {
   if (text) setTimeout(() => { if (m.textContent === text) m.textContent = ""; }, 5000);
 }
 
+/** IMU panel status line (readiness + scan/connect feedback). */
+let imuHintStickyUntil = 0;
+function showImuHint(text, kind = "", stickyMs = 0) {
+  const hint = el("imuHint");
+  if (!hint) return;
+  hint.textContent = text || "";
+  hint.className = "imu-hint" + (kind ? ` ${kind}` : "");
+  imuHintStickyUntil = stickyMs > 0 ? performance.now() + stickyMs : 0;
+}
+
 /* ---------------- WebSocket state ---------------- */
 
 connectTrackingWS(onPacket, (status) => {
@@ -28,24 +39,31 @@ connectTrackingWS(onPacket, (status) => {
 });
 
 function onPacket(p) {
+  if (p.tracking_mode) applyMode(p.tracking_mode);
+  const imuMode = currentMode === "imu";
   chartsPush(p);
   setState(p.tracking_state);
-  el("fps").textContent = `${fmt(p.fps, 1)} FPS`;
+  el("fps").textContent = imuMode ? `${fmt(p.fps, 0)} Hz` : `${fmt(p.fps, 1)} FPS`;
   el("markerCount").textContent = `${p.marker_count}/${markerIds.length || 5}`;
   el("rms").textContent = fmt(p.reprojection_rms_px, 2, " px");
   el("confidence").textContent = fmt(p.confidence, 2);
 
   const fp = p.filtered_pose;
-  el("poseX").textContent = fp ? fmt(fp.x_mm, 2, " mm") : "—";
-  el("poseY").textContent = fp ? fmt(fp.y_mm, 2, " mm") : "—";
-  el("poseZ").textContent = fp ? fmt(fp.z_mm, 2, " mm") : "—";
+  el("poseX").textContent = fp && fp.x_mm != null ? fmt(fp.x_mm, 2, " mm") : "—";
+  el("poseY").textContent = fp && fp.y_mm != null ? fmt(fp.y_mm, 2, " mm") : "—";
+  el("poseZ").textContent = fp && fp.z_mm != null ? fmt(fp.z_mm, 2, " mm") : "—";
   el("poseRoll").textContent = fp ? fmt(fp.roll_deg, 2, "°") : "—";
   el("posePitch").textContent = fp ? fmt(fp.pitch_deg, 2, "°") : "—";
   el("poseYaw").textContent = fp ? fmt(fp.yaw_deg, 2, "°") : "—";
-  el("motion").textContent = fmt(p.effective_motion_mm, 2, " mm");
+  el("motion").textContent = imuMode
+    ? fmt(p.effective_rotation_deg, 2, "°")
+    : fmt(p.effective_motion_mm, 2, " mm");
+  el("angVel").textContent = fmt(p.angular_velocity_dps, 1, " °/s");
+  if (imuMode) updateImuLive(p.imu);
 
   const rp = p.raw_pose;
-  el("rawXYZ").textContent = rp ? `${fmt(rp.x_mm)} / ${fmt(rp.y_mm)} / ${fmt(rp.z_mm)}` : "—";
+  el("rawXYZ").textContent = rp && rp.x_mm != null
+    ? `${fmt(rp.x_mm)} / ${fmt(rp.y_mm)} / ${fmt(rp.z_mm)}` : "—";
   el("rawRPY").textContent = rp ? `${fmt(rp.roll_deg)} / ${fmt(rp.pitch_deg)} / ${fmt(rp.yaw_deg)}` : "—";
   el("tDetect").textContent = fmt(p.timing_ms.detect, 1);
   el("tAssoc").textContent = fmt(p.timing_ms.associate, 1);
@@ -56,8 +74,50 @@ function onPacket(p) {
   updateReadyHint(p);
 }
 
+/* ---------------- tracking mode (Fiducial | IMU tabs) ---------------- */
+
+/** Reflect the active mode in the UI (does not call the API). */
+function applyMode(mode) {
+  if (mode === currentMode) return;
+  currentMode = mode;
+  document.body.classList.toggle("mode-imu", mode === "imu");
+  for (const btn of document.querySelectorAll(".mode-tab")) {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  }
+  if (typeof chartsSetMode === "function") chartsSetMode(mode);
+  el("motionLabel").textContent = mode === "imu" ? "Rotation" : "Motion";
+  updateChartsVisibility();
+}
+
+async function switchMode(mode) {
+  if (mode === currentMode) return;
+  if (
+    TRACKING_ACTIVE.has(currentState) &&
+    !confirm("Switching modes stops the active tracking session. Continue?")
+  ) {
+    return;
+  }
+  const tabs = document.querySelectorAll(".mode-tab");
+  for (const t of tabs) t.disabled = true;
+  try {
+    await apiSend("/api/mode", "PUT", { mode });
+    applyMode(mode);
+    showMessage(`${mode} mode`, false);
+    await refreshStatus();
+  } catch (e) {
+    showMessage(e.message);
+  } finally {
+    for (const t of tabs) t.disabled = false;
+  }
+}
+
+for (const btn of document.querySelectorAll(".mode-tab")) {
+  btn.addEventListener("click", () => switchMode(btn.dataset.mode));
+}
+
 /* Live auto-detection status shown in the Markers block header. */
 function updateAcqStatus(p) {
+  if (currentMode === "imu") return; // markers block is hidden in IMU mode
   const acq = p.acquisition || {};
   const span = el("acqStatus");
   if (acq.locked) {
@@ -77,6 +137,21 @@ function updateReadyHint(p) {
   const hint = el("readyHint");
   if (currentState === "READY" || TRACKING_ACTIVE.has(currentState)) {
     hint.textContent = "";
+    if (currentMode === "imu") showImuHint("");
+    return;
+  }
+  if (currentMode === "imu") {
+    // Keep the footer clear of IMU setup guidance — it lives next to Scan/Connect.
+    hint.textContent = "";
+    if (performance.now() < imuHintStickyUntil) return;
+    const imu = p.imu || {};
+    if (imu.connected) {
+      showImuHint("waiting for IMU samples…");
+    } else if (imu.connecting) {
+      showImuHint("connecting to IMU…");
+    } else {
+      showImuHint("scan and connect an IMU device to enable tracking");
+    }
     return;
   }
   const acq = p.acquisition || {};
@@ -107,9 +182,15 @@ function setState(state) {
   // Collapse setup controls during active tracking (spec §19.3).
   el("setupPanel").classList.toggle("collapsed", tracking);
   el("cameraLocked").classList.toggle("hidden", !tracking);
-  // Pose plots only while a tracking session is active.
-  document.querySelector(".video-pane")?.classList.toggle("charts-hidden", !tracking);
+  updateChartsVisibility();
   refreshButtons();
+}
+
+/** Fiducial plots only during a session; IMU plots as soon as a device is live. */
+function updateChartsVisibility() {
+  const tracking = TRACKING_ACTIVE.has(currentState);
+  const show = tracking || currentMode === "imu";
+  document.querySelector(".video-pane")?.classList.toggle("charts-hidden", !show);
 }
 
 function refreshButtons() {
@@ -407,12 +488,137 @@ function updateMarkerCells() {
 
 el("redetect").onclick = () => action("/api/markers/redetect", "re-detect");
 
+/* ---------------- IMU device panel (BLE scan / connect) ---------------- */
+
+/** Fast-changing IMU readouts driven by WebSocket packets. */
+function updateImuLive(imu) {
+  if (!imu) return;
+  el("imuConnState").textContent = imu.connected
+    ? "connected"
+    : imu.connecting ? "connecting…" : "disconnected";
+  el("imuRateLive").textContent = imu.rate_hz ? `${imu.rate_hz} Hz` : "—";
+}
+
+/** Setup-panel IMU details refreshed from /api/status polling. */
+function updateImuPanel(imu) {
+  if (!imu) return;
+  updateImuLive(imu);
+  const span = el("imuAcqStatus");
+  if (imu.connected) {
+    span.textContent = imu.device_name || "connected";
+    span.className = "acq-status locked";
+  } else {
+    span.textContent = imu.connecting ? "connecting…" : "disconnected";
+    span.className = "acq-status";
+  }
+  const lines = [];
+  if (imu.device_name || imu.device_address) {
+    lines.push(`${imu.device_name || "device"} — ${imu.device_address || ""}`);
+  }
+  if (imu.serial) lines.push(`serial ${imu.serial}${imu.firmware ? ` · ${imu.firmware}` : ""}`);
+  if (imu.connected && imu.last_sample_age_ms != null) {
+    lines.push(`last sample ${imu.last_sample_age_ms} ms ago · ${imu.packets} packets`
+      + (imu.dropped_batches ? ` · ${imu.dropped_batches} dropped` : ""));
+  }
+  if (imu.error) lines.push(`error: ${imu.error}`);
+  el("imuDetail").textContent = lines.join("\n");
+  if (document.activeElement !== el("imuRate") && imu.rate_hz) {
+    el("imuRate").value = String(imu.rate_hz);
+  }
+}
+
+let imuScanning = false;
+
+el("imuScan").onclick = async () => {
+  if (imuScanning) return;
+  imuScanning = true;
+  const btn = el("imuScan");
+  btn.disabled = true;
+  btn.textContent = "Scanning…";
+  showImuHint("scanning for Movesense devices…");
+  try {
+    const data = await apiGet("/api/imu/scan");
+    const sel = el("imuDevices");
+    const previous = sel.value;
+    sel.innerHTML = "";
+    const devices = data.devices || [];
+    if (!devices.length) {
+      const o = document.createElement("option");
+      o.value = "";
+      o.textContent = "— no Movesense devices found —";
+      sel.appendChild(o);
+      showImuHint("no Movesense devices found — is the sensor awake?", "err", 8000);
+    } else {
+      for (const d of devices) {
+        const o = document.createElement("option");
+        o.value = d.address;
+        o.dataset.name = d.name || "";
+        o.textContent = d.rssi != null ? `${d.name} (${d.rssi} dBm)` : d.name;
+        sel.appendChild(o);
+      }
+      if (previous) sel.value = previous;
+      if (sel.selectedIndex < 0) sel.selectedIndex = 0;
+      showImuHint(
+        `found ${devices.length} device${devices.length > 1 ? "s" : ""} — select one and Connect`,
+        "ok",
+        10000
+      );
+    }
+  } catch (e) {
+    showImuHint(e.message, "err", 8000);
+  } finally {
+    imuScanning = false;
+    btn.disabled = false;
+    btn.textContent = "Scan";
+  }
+};
+
+el("imuConnect").onclick = async () => {
+  const sel = el("imuDevices");
+  const address = sel.value;
+  if (!address) {
+    showImuHint("scan and select a device first", "err", 5000);
+    return;
+  }
+  const name = sel.selectedOptions[0]?.dataset.name || null;
+  try {
+    await apiSend("/api/imu/connect", "POST", { address, name });
+    showImuHint("connecting…", "", 15000);
+    await refreshStatus();
+  } catch (e) {
+    showImuHint(e.message, "err", 8000);
+  }
+};
+
+el("imuDisconnect").onclick = async () => {
+  try {
+    await apiSend("/api/imu/disconnect", "POST");
+    showImuHint("disconnected", "", 4000);
+    await refreshStatus();
+  } catch (e) {
+    showImuHint(e.message, "err", 8000);
+  }
+};
+
+el("imuRate").onchange = async () => {
+  try {
+    await apiSend("/api/config", "PUT", {
+      imu: { sample_rate_hz: parseInt(el("imuRate").value, 10) },
+    });
+    showImuHint(`sample rate ${el("imuRate").value} Hz`, "ok", 4000);
+  } catch (e) {
+    showImuHint(e.message, "err", 8000);
+  }
+};
+
 /* ---------------- status / config polling ---------------- */
 
 async function refreshStatus() {
   try {
     const s = await apiGet("/api/status");
+    if (s.mode) applyMode(s.mode);
     setState(s.state);
+    if (s.imu) updateImuPanel(s.imu);
     markerInfo = s.markers || {};
     if (markerIds.length === 0 && s.headgear) {
       markerIds = s.headgear.marker_ids;
@@ -468,6 +674,25 @@ async function loadConfig() {
       }
       patientBoundaryCommit?.sync();
     }
+    const boundaryDegEl = el("patientBoundaryDeg");
+    if (boundaryDegEl && c.imu?.feedback?.boundary_deg != null) {
+      if (document.activeElement !== boundaryDegEl) {
+        boundaryDegEl.value = c.imu.feedback.boundary_deg;
+      }
+      patientBoundaryDegCommit?.sync();
+    }
+    if (c.imu?.sample_rate_hz != null && document.activeElement !== el("imuRate")) {
+      el("imuRate").value = String(c.imu.sample_rate_hz);
+    }
+    const rollCheck = el("imuRollingBaseline");
+    const rollWin = el("imuRollingBaselineS");
+    if (rollCheck && document.activeElement !== rollCheck) {
+      rollCheck.checked = !!c.imu?.rolling_baseline;
+    }
+    if (rollWin && c.imu?.rolling_baseline_s != null && document.activeElement !== rollWin) {
+      rollWin.value = c.imu.rolling_baseline_s;
+      imuRollingWindowCommit?.sync();
+    }
   } catch (e) {
     console.error(e);
   }
@@ -484,6 +709,8 @@ refreshButtons();
 /* ---------------- overlay draw toggles ---------------- */
 
 let patientBoundaryCommit = null;
+let patientBoundaryDegCommit = null;
+let imuRollingWindowCommit = null;
 
 (function initOverlayOptions() {
   const skeleton = el("ovSkeleton");
@@ -586,6 +813,44 @@ let patientBoundaryCommit = null;
   });
   if (!patientBoundary.value) patientBoundary.value = "50";
   patientBoundaryCommit.sync();
+
+  // IMU-mode boundary (degrees of head rotation on the outer ring).
+  const patientBoundaryDeg = el("patientBoundaryDeg");
+  if (patientBoundaryDeg) {
+    patientBoundaryDegCommit = bindCommit(["patientBoundaryDeg"], async () => {
+      const v = parseFloat(patientBoundaryDeg.value);
+      if (!(v > 0)) throw new Error("boundary must be > 0°");
+      await apiSend("/api/config", "PUT", { imu: { feedback: { boundary_deg: v } } });
+    });
+    if (!patientBoundaryDeg.value) patientBoundaryDeg.value = "20";
+    patientBoundaryDegCommit.sync();
+  }
+})();
+
+(function initImuRollingBaseline() {
+  const box = el("imuRollingBaseline");
+  const win = el("imuRollingBaselineS");
+  if (!box || !win) return;
+  if (!win.value) win.value = "3";
+
+  async function push(partial) {
+    await apiSend("/api/config", "PUT", { imu: partial });
+  }
+
+  box.addEventListener("change", async () => {
+    try {
+      await push({ rolling_baseline: box.checked });
+    } catch (e) {
+      showMessage(e.message);
+    }
+  });
+
+  imuRollingWindowCommit = bindCommit(["imuRollingBaselineS"], async () => {
+    const v = parseFloat(win.value);
+    if (!(v >= 0.5 && v <= 30)) throw new Error("rolling window must be 0.5–30 s");
+    await push({ rolling_baseline_s: v });
+  });
+  imuRollingWindowCommit.sync();
 })();
 
 /* ---------------- provider UI screenshot ---------------- */

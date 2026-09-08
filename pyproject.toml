@@ -16,6 +16,7 @@ dependencies = [
     "uvicorn[standard]>=0.29",
     "pydantic>=2.5",
     "PyYAML>=6.0",
+    "bleak>=0.22",
 ]
 
 [project.optional-dependencies]

@@ -10,7 +10,11 @@
   <header>
     <div class="header-left">
       <h1>ANCHOR</h1>
-      <div id="calibWarning" class="warn-banner hidden">UNCALIBRATED — output is not metric</div>
+      <div class="mode-tabs" id="modeTabs" role="tablist" aria-label="Tracking mode">
+        <button type="button" class="mode-tab active" data-mode="fiducial" role="tab">Fiducial</button>
+        <button type="button" class="mode-tab" data-mode="imu" role="tab">IMU</button>
+      </div>
+      <div id="calibWarning" class="warn-banner hidden fiducial-only">UNCALIBRATED — output is not metric</div>
     </div>
     <div class="header-center">
       <button type="button" id="btnSnapshot" class="snap-btn" title="Save a screenshot of this interface" aria-label="Save screenshot">
@@ -34,7 +38,7 @@
         <button type="button" id="debugToggle" class="debug-toggle" title="Collapse metrics">‹</button>
       </div>
       <div class="metrics-body">
-        <div class="metric-group overlay-opts">
+        <div class="metric-group overlay-opts fiducial-only">
           <div class="overlay-opts-title">Provider overlays</div>
           <label class="overlay-opt"><input type="checkbox" id="ovSkeleton" checked /> Skeleton</label>
           <label class="overlay-opt"><input type="checkbox" id="ovNumbers" checked /> Numbers</label>
@@ -45,43 +49,61 @@
           <div class="overlay-opts-title">Patient overlays</div>
           <label class="overlay-opt"><input type="checkbox" id="ovPatientTrail" /> Trail</label>
           <label class="overlay-opt"><input type="checkbox" id="ovPatientRingLabels" /> Ring labels</label>
-          <label class="overlay-opt overlay-opt-field">Boundary
+          <label class="overlay-opt overlay-opt-field fiducial-only">Boundary
             <input type="number" id="patientBoundary" min="1" step="1" />
             <span class="overlay-unit">mm</span>
           </label>
+          <label class="overlay-opt overlay-opt-field imu-only">Boundary
+            <input type="number" id="patientBoundaryDeg" min="1" step="1" />
+            <span class="overlay-unit">°</span>
+          </label>
+        </div>
+        <div class="metric-group overlay-opts imu-only">
+          <div class="overlay-opts-title">IMU baseline</div>
+          <label class="overlay-opt">
+            <input type="checkbox" id="imuRollingBaseline" />
+            Rolling window
+          </label>
+          <label class="overlay-opt overlay-opt-field">Window
+            <input type="number" id="imuRollingBaselineS" min="0.5" max="30" step="0.5" />
+            <span class="overlay-unit">s</span>
+          </label>
         </div>
         <div class="metric-group">
-          <div class="metric"><span>Markers</span><b id="markerCount">—</b></div>
-          <div class="metric"><span>Avg area</span><b id="markerAvgArea">—</b></div>
-          <div class="metric"><span>Avg circ</span><b id="markerAvgCirc">—</b></div>
-          <div class="metric"><span>RMS</span><b id="rms">—</b></div>
+          <div class="metric fiducial-only"><span>Markers</span><b id="markerCount">—</b></div>
+          <div class="metric fiducial-only"><span>Avg area</span><b id="markerAvgArea">—</b></div>
+          <div class="metric fiducial-only"><span>Avg circ</span><b id="markerAvgCirc">—</b></div>
+          <div class="metric fiducial-only"><span>RMS</span><b id="rms">—</b></div>
+          <div class="metric imu-only"><span>IMU</span><b id="imuConnState">—</b></div>
+          <div class="metric imu-only"><span>Rate</span><b id="imuRateLive">—</b></div>
           <div class="metric"><span>Confidence</span><b id="confidence">—</b></div>
         </div>
         <div class="metric-group">
-          <div class="metric"><span>X</span><b id="poseX">—</b></div>
-          <div class="metric"><span>Y</span><b id="poseY">—</b></div>
-          <div class="metric"><span>Z</span><b id="poseZ">—</b></div>
+          <div class="metric fiducial-only"><span>X</span><b id="poseX">—</b></div>
+          <div class="metric fiducial-only"><span>Y</span><b id="poseY">—</b></div>
+          <div class="metric fiducial-only"><span>Z</span><b id="poseZ">—</b></div>
           <div class="metric"><span>Roll</span><b id="poseRoll">—</b></div>
           <div class="metric"><span>Pitch</span><b id="posePitch">—</b></div>
           <div class="metric"><span>Yaw</span><b id="poseYaw">—</b></div>
+          <div class="metric imu-only"><span>Ang vel</span><b id="angVel">—</b></div>
         </div>
         <div class="metric-group motion-group">
-          <div class="metric big"><span>Motion</span><b id="motion">—</b></div>
+          <div class="metric big"><span id="motionLabel">Motion</span><b id="motion">—</b></div>
         </div>
         <div id="debugPane" class="metric-group debug">
-          <div class="metric"><span>Raw X/Y/Z</span><b id="rawXYZ">—</b></div>
+          <div class="metric fiducial-only"><span>Raw X/Y/Z</span><b id="rawXYZ">—</b></div>
           <div class="metric"><span>Raw R/P/Y</span><b id="rawRPY">—</b></div>
-          <div class="metric"><span>detect ms</span><b id="tDetect">—</b></div>
-          <div class="metric"><span>assoc ms</span><b id="tAssoc">—</b></div>
-          <div class="metric"><span>pose ms</span><b id="tPose">—</b></div>
-          <div class="metric"><span>total ms</span><b id="tTotal">—</b></div>
+          <div class="metric fiducial-only"><span>detect ms</span><b id="tDetect">—</b></div>
+          <div class="metric fiducial-only"><span>assoc ms</span><b id="tAssoc">—</b></div>
+          <div class="metric fiducial-only"><span>pose ms</span><b id="tPose">—</b></div>
+          <div class="metric fiducial-only"><span>total ms</span><b id="tTotal">—</b></div>
           <div class="metric"><span>session</span><b id="sessionId">—</b></div>
         </div>
       </div>
     </aside>
 
     <section class="video-pane charts-hidden">
-      <div class="feeds-row" id="mainFeedSlot">
+      <div class="feeds-row fiducial-only" id="mainFeedSlot">
         <aside class="camera-pane feed-unit" id="cameraPane">
           <div class="feed-unit-head">
             <span class="feed-unit-title">Camera</span>
@@ -92,18 +114,18 @@
           </div>
         </aside>
       </div>
-      <div class="v-split" id="vSplit" role="separator" aria-orientation="horizontal" aria-label="Resize video and charts" title="Drag to resize"></div>
+      <div class="v-split fiducial-only" id="vSplit" role="separator" aria-orientation="horizontal" aria-label="Resize video and charts" title="Drag to resize"></div>
       <div class="chart-pane">
         <div class="chart-panel">
           <div class="chart-head">
-            <span class="chart-title">Translation / motion (mm) — 30 s</span>
+            <span class="chart-title" id="chartMmTitle">Translation / motion (mm) — 30 s</span>
             <span class="chart-legend" id="legendMm"></span>
           </div>
           <canvas id="chartMm"></canvas>
         </div>
         <div class="chart-panel">
           <div class="chart-head">
-            <span class="chart-title">Rotation (deg) — 30 s</span>
+            <span class="chart-title" id="chartDegTitle">Rotation (deg) — 30 s</span>
             <span class="chart-legend" id="legendDeg"></span>
           </div>
           <canvas id="chartDeg"></canvas>
@@ -114,7 +136,35 @@
 
   <section id="setupPanel" class="setup-panel">
     <div class="setup-controls">
-      <div class="panel-block">
+      <div class="panel-block imu-block imu-only">
+        <h2>IMU Device <span id="imuAcqStatus" class="acq-status"></span></h2>
+        <div class="panel-row">
+          <div class="panel-fields">
+            <label>Device
+              <select id="imuDevices">
+                <option value="">— scan for devices —</option>
+              </select>
+            </label>
+            <label>Rate (Hz)
+              <select id="imuRate">
+                <option value="13">13</option>
+                <option value="26">26</option>
+                <option value="52" selected>52</option>
+                <option value="104">104</option>
+                <option value="208">208</option>
+              </select>
+            </label>
+          </div>
+          <div class="panel-actions">
+            <button id="imuScan">Scan</button>
+            <button id="imuConnect">Connect</button>
+            <button id="imuDisconnect">Disconnect</button>
+          </div>
+        </div>
+        <div id="imuHint" class="imu-hint"></div>
+        <div id="imuDetail" class="imu-detail"></div>
+      </div>
+      <div class="panel-block fiducial-only">
         <h2>Environment</h2>
         <div class="panel-row">
           <div class="panel-fields">
@@ -129,7 +179,7 @@
           </div>
         </div>
       </div>
-      <div class="panel-block">
+      <div class="panel-block fiducial-only">
         <h2>Camera</h2>
         <div class="panel-row">
           <div class="panel-fields">
@@ -146,7 +196,7 @@
           </div>
         </div>
       </div>
-      <div class="panel-block">
+      <div class="panel-block fiducial-only">
         <h2>Detector</h2>
         <div class="panel-row">
           <div class="panel-fields">
@@ -156,7 +206,7 @@
           </div>
         </div>
       </div>
-      <div class="panel-block markers-block">
+      <div class="panel-block markers-block fiducial-only">
         <div class="markers-head">
           <h2>Markers <span id="acqStatus" class="acq-status"></span></h2>
           <button id="redetect">Re-detect</button>
@@ -165,7 +215,7 @@
       </div>
     </div>
 
-    <div id="sideFeedSlot">
+    <div id="sideFeedSlot" class="fiducial-only">
       <aside class="thresh-pane feed-unit" id="threshPane">
         <div class="feed-unit-head">
           <span class="feed-unit-title">Threshold</span>
@@ -182,14 +232,18 @@
     </div>
   </section>
 
-  <footer>
-    <button id="btnStart" class="primary">START TRACKING</button>
-    <button id="btnStop" class="danger">STOP</button>
-    <button id="btnRezero">RE-ZERO</button>
-    <span id="readyHint" class="ready-hint"></span>
-    <span id="message" class="message"></span>
-    <span class="footer-credit" data-app-credit></span>
-    <button id="btnReset" class="new-session">NEW SESSION</button>
+<footer>
+    <div class="footer-left">
+      <button id="btnStart" class="primary">START TRACKING</button>
+      <button id="btnStop" class="danger">STOP</button>
+      <button id="btnRezero">RE-ZERO</button>
+      <span id="readyHint" class="ready-hint"></span>
+      <span id="message" class="message"></span>
+    </div>
+    <div class="footer-right">
+      <span class="footer-credit" data-app-credit></span>
+      <button id="btnReset" class="new-session">NEW SESSION</button>
+    </div>
   </footer>
 
   <script src="/static/shared/common.js"></script>

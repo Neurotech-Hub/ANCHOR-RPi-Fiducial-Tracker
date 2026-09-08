@@ -42,6 +42,29 @@ CSV_COLUMNS = [
     "processing_time_ms",
 ]
 
+# IMU-mode sessions log rotation-only rows (degrees); there is no camera,
+# marker, or translation data in this mode.
+IMU_CSV_COLUMNS = [
+    "utc_time",
+    "monotonic_s",
+    "sample_id",
+    "tracking_state",
+    "connected",
+    "confidence",
+    "raw_roll_deg",
+    "raw_pitch_deg",
+    "raw_yaw_deg",
+    "filtered_roll_deg",
+    "filtered_pitch_deg",
+    "filtered_yaw_deg",
+    "effective_rotation_deg",
+    "raw_effective_rotation_deg",
+    "angular_velocity_dps",
+    "patient_x_deg",
+    "patient_y_deg",
+    "sample_rate_hz",
+]
+
 
 def git_commit_hash() -> str | None:
     try:
@@ -88,10 +111,12 @@ def _pi_model() -> str | None:
 def build_metadata(
     session_id: str,
     config_dump: dict,
-    camera_status: dict,
+    camera_status: dict | None,
     calibration_path: str | None,
     headgear_path: str | None,
     headgear_checksum: str | None,
+    tracking_mode: str = "fiducial",
+    imu_status: dict | None = None,
 ) -> dict:
     """Session metadata per spec §23.3. No PHI."""
     return {
@@ -100,6 +125,7 @@ def build_metadata(
         "end_utc": None,
         "software_version": __version__,
         "git_commit": git_commit_hash(),
+        "tracking_mode": tracking_mode,
         "platform": {
             "machine": platform.machine(),
             "system": platform.system(),
@@ -108,6 +134,7 @@ def build_metadata(
             "pi_model": _pi_model(),
         },
         "camera": camera_status,
+        "imu": imu_status,
         "calibration_file": calibration_path,
         "calibration_checksum": file_checksum(calibration_path),
         "headgear_file": headgear_path,

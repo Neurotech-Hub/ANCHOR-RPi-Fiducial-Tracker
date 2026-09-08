@@ -19,7 +19,7 @@ from ..environments import (
     snapshot_live,
     validate_env_id,
 )
-from ..tracking.engine import TrackingEngine
+from ..modes import ModeManager
 from ..vision.marker_stats import compute_marker_stats
 from .video import OverlayOptions
 
@@ -27,6 +27,15 @@ from .video import OverlayOptions
 class CameraControlsRequest(BaseModel):
     exposure_us: int | None = None
     analogue_gain: float | None = None
+
+
+class ModeRequest(BaseModel):
+    mode: str
+
+
+class IMUConnectRequest(BaseModel):
+    address: str
+    name: str | None = None
 
 
 class CameraSourceRequest(BaseModel):
@@ -53,12 +62,15 @@ class OverlayRequest(BaseModel):
 
 
 def create_api_router(
-    engine: TrackingEngine,
+    manager: ModeManager,
     config_store: ConfigStore,
     env_store: EnvironmentStore | None = None,
     overlay: OverlayOptions | None = None,
 ) -> APIRouter:
     router = APIRouter()
+    # Camera / marker / environment endpoints always target the fiducial
+    # engine; session endpoints target whichever engine is active.
+    engine = manager.fiducial
     if overlay is None:
         overlay = OverlayOptions()
     if env_store is None:
@@ -72,7 +84,7 @@ def create_api_router(
 
     @router.get("/api/status")
     def get_status() -> dict:
-        return engine.status()
+        return manager.status()
 
     @router.get("/api/config")
     def get_config() -> dict:
@@ -90,7 +102,7 @@ def create_api_router(
             cfg = config_store.update(partial)
         except (ValueError, TypeError) as e:
             raise HTTPException(400, str(e)) from e
-        engine.config_changed(list(partial.keys()))
+        manager.config_changed(list(partial.keys()))
         return cfg.model_dump(exclude={"source_path"})
 
     @router.get("/api/overlay")
@@ -117,7 +129,7 @@ def create_api_router(
                 }
             }
         )
-        engine.config_changed(["detector"])
+        manager.config_changed(["detector"])
         controls = engine.set_camera_controls(values.exposure_us, values.analogue_gain)
         return {
             "detector": cfg.detector.model_dump(),
@@ -260,41 +272,92 @@ def create_api_router(
             raise HTTPException(409, str(e)) from e
         return {"ok": True, "state": engine.status()["state"]}
 
+    # -- tracking mode ----------------------------------------------------------
+
+    @router.get("/api/mode")
+    def get_mode() -> dict:
+        return {"mode": manager.mode, "available": manager.available_modes}
+
+    @router.put("/api/mode")
+    def put_mode(body: ModeRequest) -> dict:
+        try:
+            status = manager.switch(body.mode)
+        except KeyError as e:
+            raise HTTPException(400, e.args[0] if e.args else "unknown mode") from e
+        return {"mode": manager.mode, "available": manager.available_modes,
+                "state": status["state"]}
+
+    # -- IMU device (BLE) -------------------------------------------------------
+
+    def _imu_engine():
+        imu = manager.imu
+        if imu is None:
+            raise HTTPException(503, "IMU mode is not available")
+        return imu
+
+    @router.get("/api/imu/scan")
+    def imu_scan(timeout_s: float | None = None) -> dict:
+        imu = _imu_engine()
+        try:
+            devices = imu.scan(timeout_s)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+        except Exception as e:  # BLE stack errors surface as 502
+            raise HTTPException(502, f"scan failed: {e}") from e
+        return {"devices": devices}
+
+    @router.post("/api/imu/connect")
+    def imu_connect(body: IMUConnectRequest) -> dict:
+        imu = _imu_engine()
+        try:
+            return imu.connect_device(body.address, body.name)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+
+    @router.post("/api/imu/disconnect")
+    def imu_disconnect() -> dict:
+        return _imu_engine().disconnect_device()
+
+    @router.get("/api/imu/status")
+    def imu_status() -> dict:
+        """BLE device status (connection, rate, sample freshness)."""
+        return _imu_engine().status()["imu"]
+
     # -- tracking session -----------------------------------------------------
 
     @router.post("/api/tracking/prepare")
     def tracking_prepare() -> dict:
-        engine.prepare()
-        return {"state": engine.status()["state"]}
+        manager.active.prepare()
+        return {"state": manager.status()["state"]}
 
     @router.post("/api/tracking/start")
     def tracking_start() -> dict:
         try:
-            session_id = engine.start_tracking()
+            session_id = manager.active.start_tracking()
         except PermissionError as e:
             raise HTTPException(409, str(e)) from e
-        return {"session_id": session_id, "state": engine.status()["state"]}
+        return {"session_id": session_id, "state": manager.status()["state"]}
 
     @router.post("/api/tracking/stop")
     def tracking_stop() -> dict:
         try:
-            engine.stop_tracking()
+            manager.active.stop_tracking()
         except PermissionError as e:
             raise HTTPException(409, str(e)) from e
-        return {"state": engine.status()["state"]}
+        return {"state": manager.status()["state"]}
 
     @router.post("/api/tracking/rezero")
     def tracking_rezero() -> dict:
         try:
-            engine.rezero()
+            manager.active.rezero()
         except PermissionError as e:
             raise HTTPException(409, str(e)) from e
-        return {"state": engine.status()["state"]}
+        return {"state": manager.status()["state"]}
 
     @router.post("/api/tracking/reset")
     def tracking_reset() -> dict:
-        engine.reset()
-        return {"state": engine.status()["state"]}
+        manager.active.reset()
+        return {"state": manager.status()["state"]}
 
     # -- sessions ---------------------------------------------------------------
 

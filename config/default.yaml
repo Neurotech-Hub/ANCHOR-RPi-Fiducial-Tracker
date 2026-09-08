@@ -1,6 +1,11 @@
 # Head Motion Tracker default configuration.
 # Values marked TUNE are engineering placeholders until hardware testing.
 
+# Tracking mode at startup: fiducial (camera + marker constellation) or
+# imu (Movesense BLE accelerometer + gyro). Switchable at runtime from the
+# provider interface (PUT /api/mode).
+mode: fiducial
+
 camera:
   # picamera2 | synthetic | file
   source: picamera2
@@ -115,6 +120,64 @@ feedback:
   max_display_mm: 15.0
   boundary_mm: 50.0
   response_mm: 5.0
+
+# IMU mode: Movesense HR2 accelerometer + gyro over BLE (GATT SensorData
+# protocol, stock firmware >= 2.3). Rotation-only output in degrees.
+imu:
+  # Optional substring filter on advertised names ("Movesense" is always
+  # required); empty lists every Movesense in scan results.
+  device_name: ""
+  # Auto-connect to this address at startup when set (macOS uses UUIDs,
+  # Linux/RPi uses MAC addresses — obtain via a scan on the same machine).
+  device_address: ""
+  # 13 | 26 | 52 | 104 | 208 Hz synchronized acc+gyro samples
+  sample_rate_hz: 52
+  scan_timeout_s: 5.0
+  # Sample freshness: DEGRADED past stale_after_ms, LOST past lost_after_ms
+  stale_after_ms: 500
+  lost_after_ms: 2000
+  # Baseline capture (head held still): gyro bias + zero orientation
+  baseline_s: 2.0
+  baseline_max_s: 10.0
+  baseline_stability_dps: 3.0   # max gyro std-dev to accept the baseline
+  # High-pass the published angles against the mean orientation over this
+  # window (head shifts within 1–5 s stay; held poses and slow drift decay
+  # to zero). Uncheck in the provider UI to measure against the session zero.
+  rolling_baseline: false
+  rolling_baseline_s: 3.0
+  fusion:
+    # Complementary filter: gravity correction time constant (larger = trust
+    # the gyro longer) and the |acc| gate around 1 g for applying it.
+    accel_time_constant_s: 2.0
+    accel_gate_g: 0.25
+    # Continuous gyro-bias re-estimation while still: when a 1 s rolling
+    # window of readings is quiet (std < bias_still_dps) the bias slowly
+    # tracks the window mean (time constant bias_update_s; 0 disables).
+    # Means further than bias_max_step_dps from the current bias are treated
+    # as real slow rotation and never absorbed.
+    bias_update_s: 20.0
+    bias_still_dps: 1.5
+    bias_max_step_dps: 3.0
+    # Optional exponential decay of yaw toward the baseline (gyro drift
+    # compensation; also decays real sustained yaw). 0 disables.
+    yaw_decay_s: 0.0
+  feedback:
+    # Left-temple mount (sensor on the left, pointing away from the scalp):
+    #   head turn  -> pitch  (left = negative, right = positive)
+    #   head nod   -> roll   (down = negative, up = positive)
+    #   head cock  -> yaw    (right shoulder = negative; unused on the 2-D display)
+    # Patient screen: +x is right, +y is up. invert_* flips a mapped axis.
+    # invert_y is on: sensor roll+ on look-up would otherwise drive the dot down.
+    x_source: pitch
+    y_source: roll
+    invert_x: false
+    invert_y: true
+    deadband_deg: 0.0
+    # Degree analogues of the fiducial feedback display scale.
+    deg_to_screen_scale: 60.0
+    max_display_deg: 5.0
+    boundary_deg: 20.0
+    response_deg: 2.0
 
 web:
   host: 0.0.0.0
