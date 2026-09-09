@@ -52,19 +52,19 @@ def test_overlay_options(client):
     assert r.status_code == 200
     assert r.json() == {
         "provider": {"skeleton": True, "numbers": True, "statistics": False, "trail": False},
-        "patient": {"trail": False, "ring_labels": False},
+        "patient": {"trail": False, "ring_labels": False, "timeseries": False},
     }
 
     r = client.put("/api/overlay", json={
         "provider": {"statistics": True, "skeleton": False},
-        "patient": {"trail": True, "ring_labels": True},
+        "patient": {"trail": True, "ring_labels": True, "timeseries": True},
     })
     assert r.status_code == 200
     body = r.json()
     assert body["provider"] == {
         "skeleton": False, "numbers": True, "statistics": True, "trail": False,
     }
-    assert body["patient"] == {"trail": True, "ring_labels": True}
+    assert body["patient"] == {"trail": True, "ring_labels": True, "timeseries": True}
 
     assert client.get("/api/overlay").json()["patient"]["trail"] is True
     # Partial update leaves other flags alone.
@@ -74,6 +74,7 @@ def test_overlay_options(client):
     assert r.json()["provider"]["statistics"] is True
     assert r.json()["patient"]["trail"] is True
     assert r.json()["patient"]["ring_labels"] is True
+    assert r.json()["patient"]["timeseries"] is True
 
 
 def test_status_and_config(client):

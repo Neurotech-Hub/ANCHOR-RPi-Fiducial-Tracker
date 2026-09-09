@@ -13,7 +13,7 @@
 
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
-const stateDot = document.getElementById("stateDot");
+const waitHint = document.getElementById("waitHint");
 
 let cfg = {
   mm_to_screen_scale: 18.0, // preferred px/mm when the viewport is large enough
@@ -32,10 +32,20 @@ let trackingMode = "fiducial"; // from the latest packet's tracking_mode
 let staleAfterMs = 500;
 let patientTrailEnabled = false;
 let patientRingLabels = false;
+let patientTimeseriesEnabled = false;
 const TRAIL_MS = 1000;
 /** Trail in raw feedback mm; mapped + projected each frame. */
 /** @type {{t:number,x:number,y:number}[]} */
 let trail = [];
+
+/** 60 s scanning oscilloscope of distance-from-center (feedback units). */
+const TS_WINDOW_MS = 60000;
+const TS_MAX_SAMPLES = 3600; // ~60 Hz cap
+/** @type {{t:number,r:number}[]} */
+const tsBuf = [];
+const tsStrip = document.getElementById("tsStrip");
+const tsCanvas = document.getElementById("tsCanvas");
+const tsCtx = tsCanvas ? tsCanvas.getContext("2d") : null;
 
 let latest = null;          // newest packet (superseded ones are overwritten)
 let latestReceivedAt = 0;   // performance.now() at receipt
@@ -53,6 +63,14 @@ async function refreshPatientPrefs() {
     const [o, c] = await Promise.all([apiGet("/api/overlay"), apiGet("/api/config")]);
     patientTrailEnabled = !!(o.patient && o.patient.trail);
     patientRingLabels = !!(o.patient && o.patient.ring_labels);
+    const wantTs = !!(o.patient && o.patient.timeseries);
+    if (wantTs !== patientTimeseriesEnabled) {
+      patientTimeseriesEnabled = wantTs;
+      if (!wantTs) tsBuf.length = 0;
+      syncTimeseriesStrip();
+    } else {
+      patientTimeseriesEnabled = wantTs;
+    }
     if (!patientTrailEnabled) trail.length = 0;
     if (c.feedback) cfg = { ...cfg, ...c.feedback };
     if (c.imu && c.imu.feedback) imuCfg = { ...imuCfg, ...c.imu.feedback };
@@ -71,6 +89,7 @@ connectTrackingWS(
     if (p.tracking_mode && p.tracking_mode !== trackingMode) {
       trackingMode = p.tracking_mode;
       trail.length = 0; // units changed (mm <-> deg): drop stale samples
+      tsBuf.length = 0;
     }
   },
   (status) => {
@@ -171,6 +190,143 @@ function mapDisplacement(xMm, yMm) {
   const mapped = Math.min(displayMapMm(r), boundary);
   const s = mapped / r;
   return { x: xMm * s, y: yMm * s, t: Math.min(mapped / boundary, 1) };
+}
+
+function syncTimeseriesStrip() {
+  if (!tsStrip) return;
+  tsStrip.classList.toggle("hidden", !patientTimeseriesEnabled);
+  document.body.classList.toggle("ts-on", patientTimeseriesEnabled);
+  tsStrip.setAttribute("aria-hidden", patientTimeseriesEnabled ? "false" : "true");
+}
+
+function pushTimeseriesSample(now, r) {
+  if (!patientTimeseriesEnabled) return;
+  const last = tsBuf[tsBuf.length - 1];
+  // Keep the ring dense but skip near-duplicates at high packet rates.
+  if (last && now - last.t < 16 && Math.abs(r - last.r) < 1e-4) {
+    last.t = now;
+    last.r = r;
+  } else {
+    tsBuf.push({ t: now, r });
+  }
+  const cutoff = now - TS_WINDOW_MS;
+  while (tsBuf.length && tsBuf[0].t < cutoff) tsBuf.shift();
+  while (tsBuf.length > TS_MAX_SAMPLES) tsBuf.shift();
+}
+
+/** Size the footer plot canvas (CSS px × dpr). */
+function sizeTimeseriesCanvas() {
+  if (!tsCanvas || !tsStrip) return null;
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.min(window.innerWidth - 24, 1920));
+  const h = 68;
+  const bw = Math.round(w * dpr);
+  const bh = Math.round(h * dpr);
+  if (tsCanvas.width !== bw || tsCanvas.height !== bh) {
+    tsCanvas.width = bw;
+    tsCanvas.height = bh;
+  }
+  tsCanvas.style.width = `${w}px`;
+  tsCanvas.style.height = `${h}px`;
+  return { dpr, w, h };
+}
+
+/** Scanning oscilloscope: write head wraps every 60 s; y is fixed to boundary. */
+function drawTimeseries(now) {
+  if (!patientTimeseriesEnabled || !tsCanvas || !tsCtx || !tsStrip) return;
+  const sized = sizeTimeseriesCanvas();
+  if (!sized) return;
+  const { dpr, w, h } = sized;
+  tsCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  tsCtx.clearRect(0, 0, w, h);
+
+  const padL = 36;
+  const padR = 8;
+  const padT = 6;
+  const padB = 6;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const { boundary } = displayLimits();
+  const yMax = Math.max(boundary, 1e-3);
+
+  const xForPhase = (phase01) => padL + phase01 * plotW;
+  const yFor = (r) => padT + plotH - (Math.min(Math.max(r, 0), yMax) / yMax) * plotH;
+  const phaseOf = (t) => {
+    const m = ((t % TS_WINDOW_MS) + TS_WINDOW_MS) % TS_WINDOW_MS;
+    return m / TS_WINDOW_MS;
+  };
+  const writePhase = phaseOf(now);
+  const writeX = xForPhase(writePhase);
+
+  // Grid + fixed y labels.
+  tsCtx.strokeStyle = "rgba(220, 227, 238, 0.10)";
+  tsCtx.lineWidth = 1;
+  tsCtx.beginPath();
+  for (const f of [0, 0.5, 1]) {
+    const y = padT + plotH * (1 - f);
+    tsCtx.moveTo(padL, y);
+    tsCtx.lineTo(padL + plotW, y);
+  }
+  for (let s = 0; s <= 6; s++) {
+    const x = xForPhase(s / 6);
+    tsCtx.moveTo(x, padT);
+    tsCtx.lineTo(x, padT + plotH);
+  }
+  tsCtx.stroke();
+
+  tsCtx.fillStyle = "rgba(220, 227, 238, 0.45)";
+  tsCtx.font = "10px system-ui, -apple-system, sans-serif";
+  tsCtx.textAlign = "right";
+  tsCtx.textBaseline = "middle";
+  const unit = displayUnit().trim();
+  const topLabel = Number.isInteger(yMax) ? String(yMax) : yMax.toFixed(1);
+  tsCtx.fillText(topLabel, padL - 4, yFor(yMax));
+  tsCtx.fillText("0", padL - 4, yFor(0));
+  tsCtx.textAlign = "left";
+  tsCtx.fillStyle = "rgba(220, 227, 238, 0.32)";
+  tsCtx.fillText(unit, padL + 4, padT + 8);
+
+  // Trace: draw segments that do not cross the wrap/erase gap.
+  const erasePad = 0.012; // blank ahead of the write head
+  tsCtx.strokeStyle = "rgba(69, 232, 135, 0.9)";
+  tsCtx.lineWidth = 1.5;
+  tsCtx.lineJoin = "round";
+  tsCtx.beginPath();
+  let pen = false;
+  let prevPhase = null;
+  for (const s of tsBuf) {
+    if (now - s.t > TS_WINDOW_MS) {
+      pen = false;
+      continue;
+    }
+    const ph = phaseOf(s.t);
+    // Skip the erase band just ahead of the scanning beam.
+    const ahead = (ph - writePhase + 1) % 1;
+    if (ahead > 0 && ahead < erasePad) {
+      pen = false;
+      prevPhase = ph;
+      continue;
+    }
+    // Break the stroke at wrap or large phase jumps.
+    if (prevPhase != null && (ph < prevPhase - 0.5 || Math.abs(ph - prevPhase) > 0.05)) {
+      pen = false;
+    }
+    const px = xForPhase(ph);
+    const py = yFor(s.r);
+    if (pen) tsCtx.lineTo(px, py);
+    else tsCtx.moveTo(px, py);
+    pen = true;
+    prevPhase = ph;
+  }
+  tsCtx.stroke();
+
+  // Scanning beam.
+  tsCtx.strokeStyle = "rgba(220, 227, 238, 0.55)";
+  tsCtx.lineWidth = 1;
+  tsCtx.beginPath();
+  tsCtx.moveTo(writeX, padT);
+  tsCtx.lineTo(writeX, padT + plotH);
+  tsCtx.stroke();
 }
 
 function lerp(a, b, t) {
@@ -386,24 +542,19 @@ function draw() {
 
   drawSensitivityField(cx, cy, scale, waiting, ui, guide, boundary, patientRingLabels);
 
-  // Provider-visible state indicator (small, non-textual).
-  stateDot.className = "state-dot";
-  if (stale || !p) {
-    stateDot.classList.add("idle");
-  } else if (p.tracking_state === "TRACKING_GOOD") {
-    stateDot.classList.add("good");
-  } else if (p.tracking_state === "TRACKING_DEGRADED") {
-    stateDot.classList.add("degraded");
-  } else if (p.tracking_state === "LOST") {
-    stateDot.classList.add("lost");
-  } else {
-    stateDot.classList.add("idle");
-  }
+  const awaitingStart =
+    !p ||
+    p.tracking_state === "IDLE" ||
+    p.tracking_state === "SETUP" ||
+    p.tracking_state === "READY" ||
+    p.tracking_state === "STOPPED";
+  if (waitHint) waitHint.classList.toggle("hidden", !awaitingStart);
 
   if (waiting) {
     trail.length = 0;
     const breath = 0.5 - 0.5 * Math.cos(((now / 1800) % 1) * Math.PI * 2);
     drawHome(cx, cy, breath, ui);
+    drawTimeseries(now);
     return;
   }
 
@@ -446,6 +597,8 @@ function draw() {
     drawTrail(cx, cy, scale, ui);
   }
 
+  pushTimeseriesSample(now, Math.hypot(x, y));
+
   ctx.beginPath();
   ctx.arc(dotX, dotY, 14 * ui, 0, Math.PI * 2);
   ctx.fillStyle = rgba(rgb, alpha);
@@ -456,6 +609,9 @@ function draw() {
   ctx.arc(dotX, dotY, 24 * ui, 0, Math.PI * 2);
   ctx.fillStyle = rgba(rgb, 0.28 * (1 - t * 0.7));
   ctx.fill();
+
+  drawTimeseries(now);
 }
 
+syncTimeseriesStrip();
 requestAnimationFrame(draw);

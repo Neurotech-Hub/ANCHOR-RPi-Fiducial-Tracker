@@ -54,6 +54,7 @@ class OverlayProviderRequest(BaseModel):
 class OverlayPatientRequest(BaseModel):
     trail: bool | None = None
     ring_labels: bool | None = None
+    timeseries: bool | None = None
 
 
 class OverlayRequest(BaseModel):

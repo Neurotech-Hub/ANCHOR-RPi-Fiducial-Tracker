@@ -63,6 +63,7 @@ class OverlayOptions:
     provider_trail: bool = False
     patient_trail: bool = False
     patient_ring_labels: bool = False
+    patient_timeseries: bool = False
     revision: int = 0
     # Per-marker path samples (monotonic_s, u, v) — only used when provider_trail is on.
     _marker_trail: dict[int, deque] = field(default_factory=lambda: defaultdict(deque), repr=False)
@@ -78,6 +79,7 @@ class OverlayOptions:
             "patient": {
                 "trail": self.patient_trail,
                 "ring_labels": self.patient_ring_labels,
+                "timeseries": self.patient_timeseries,
             },
         }
 
@@ -104,6 +106,8 @@ class OverlayOptions:
                 self.patient_trail = bool(patient["trail"])
             if "ring_labels" in patient and patient["ring_labels"] is not None:
                 self.patient_ring_labels = bool(patient["ring_labels"])
+            if "timeseries" in patient and patient["timeseries"] is not None:
+                self.patient_timeseries = bool(patient["timeseries"])
         self.revision += 1
         return self.as_dict()
 

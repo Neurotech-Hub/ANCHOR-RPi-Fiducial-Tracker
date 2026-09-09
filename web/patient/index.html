@@ -4,13 +4,18 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ANCHOR — Patient</title>
-  <link rel="stylesheet" href="/static/patient/patient.css" />
+  <link rel="stylesheet" href="/static/patient/patient.css?v=4" />
 </head>
 <body>
   <canvas id="canvas"></canvas>
-  <div id="stateDot" class="state-dot"></div>
-  <div class="app-credit" data-app-credit aria-hidden="true"></div>
+  <div class="corner-meta">
+    <div class="app-credit" data-app-credit aria-hidden="true"></div>
+    <div id="waitHint" class="wait-hint hidden">awaiting start</div>
+  </div>
+  <div id="tsStrip" class="ts-strip hidden" aria-hidden="true">
+    <canvas id="tsCanvas"></canvas>
+  </div>
   <script src="/static/shared/common.js"></script>
-  <script src="/static/patient/patient.js"></script>
+  <script src="/static/patient/patient.js?v=4"></script>
 </body>
 </html>

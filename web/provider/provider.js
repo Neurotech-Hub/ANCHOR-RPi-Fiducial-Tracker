@@ -719,15 +719,16 @@ let imuRollingWindowCommit = null;
   const providerTrail = el("ovProviderTrail");
   const patientTrail = el("ovPatientTrail");
   const patientRingLabels = el("ovPatientRingLabels");
+  const patientTimeseries = el("ovPatientTimeseries");
   const patientBoundary = el("patientBoundary");
-  if (!skeleton || !numbers || !statistics || !providerTrail || !patientTrail || !patientRingLabels || !patientBoundary) {
+  if (!skeleton || !numbers || !statistics || !providerTrail || !patientTrail || !patientRingLabels || !patientTimeseries || !patientBoundary) {
     return;
   }
 
   const KEY = "anchor.provider.overlay";
   const defaults = {
     provider: { skeleton: true, numbers: true, statistics: false, trail: false },
-    patient: { trail: false, ring_labels: false },
+    patient: { trail: false, ring_labels: false, timeseries: false },
   };
 
   function normalize(raw) {
@@ -772,6 +773,7 @@ let imuRollingWindowCommit = null;
     providerTrail.checked = !!opts.provider.trail;
     patientTrail.checked = !!opts.patient.trail;
     patientRingLabels.checked = !!opts.patient.ring_labels;
+    patientTimeseries.checked = !!opts.patient.timeseries;
   }
 
   function currentFromUi() {
@@ -785,6 +787,7 @@ let imuRollingWindowCommit = null;
       patient: {
         trail: patientTrail.checked,
         ring_labels: patientRingLabels.checked,
+        timeseries: patientTimeseries.checked,
       },
     };
   }
@@ -801,7 +804,7 @@ let imuRollingWindowCommit = null;
   applyToUi(readLocal());
   push(currentFromUi());
 
-  for (const box of [skeleton, numbers, statistics, providerTrail, patientTrail, patientRingLabels]) {
+  for (const box of [skeleton, numbers, statistics, providerTrail, patientTrail, patientRingLabels, patientTimeseries]) {
     box.addEventListener("change", () => push(currentFromUi()));
   }
 
