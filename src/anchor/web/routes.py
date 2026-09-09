@@ -63,6 +63,13 @@ class OverlayRequest(BaseModel):
     patient: OverlayPatientRequest | None = None
 
 
+def _require_cart_local(request: Request) -> None:
+    """Cart power/exit controls are only for the Pi's own display."""
+    host = request.client.host if request.client else ""
+    if host not in ("127.0.0.1", "::1"):
+        raise HTTPException(403, "cart controls are only allowed from the local display")
+
+
 def create_api_router(
     manager: ModeManager,
     config_store: ConfigStore,
@@ -94,15 +101,42 @@ def create_api_router(
 
         Restricted to loopback — LAN clients must not be able to kill the display.
         """
-        host = request.client.host if request.client else ""
-        if host not in ("127.0.0.1", "::1"):
-            raise HTTPException(403, "cart exit is only allowed from the local display")
+        _require_cart_local(request)
         # Match deploy/kiosk.sh --user-data-dir=.../anchor-kiosk-cart
         subprocess.Popen(
             ["pkill", "-f", "anchor-kiosk-cart"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        return {"ok": True}
+
+    @router.post("/api/cart/shutdown")
+    def cart_shutdown(request: Request) -> dict:
+        """Power off the Pi (local cart display only).
+
+        Requires passwordless sudo for /sbin/shutdown (see scripts/install_pi.sh).
+        """
+        _require_cart_local(request)
+        cmd = None
+        for shutdown_bin in ("/sbin/shutdown", "/usr/sbin/shutdown"):
+            if Path(shutdown_bin).is_file():
+                cmd = ["/usr/bin/sudo", "-n", shutdown_bin, "-h", "now"]
+                break
+        if cmd is None:
+            for poweroff_bin in ("/sbin/poweroff", "/usr/sbin/poweroff"):
+                if Path(poweroff_bin).is_file():
+                    cmd = ["/usr/bin/sudo", "-n", poweroff_bin]
+                    break
+        if cmd is None:
+            raise HTTPException(500, "shutdown binary not found")
+        try:
+            subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as e:
+            raise HTTPException(500, f"failed to start shutdown: {e}") from e
         return {"ok": True}
 
     @router.get("/api/config")

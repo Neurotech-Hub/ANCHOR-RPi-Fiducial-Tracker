@@ -200,6 +200,25 @@ install_desktop \
 chmod +x "$REPO_DIR/deploy/kiosk.sh"
 
 # ---------------------------------------------------------------------------
+# Passwordless shutdown for the cart power button (localhost API only)
+# ---------------------------------------------------------------------------
+echo "==> Allowing passwordless shutdown for $RUN_USER"
+SUDOERS_POWER="/etc/sudoers.d/anchor-power"
+SUDOERS_BODY="${RUN_USER} ALL=(root) NOPASSWD: /sbin/shutdown, /usr/sbin/shutdown, /sbin/poweroff, /usr/sbin/poweroff"
+if [[ -f "$SUDOERS_POWER" ]] && grep -qF -- "$SUDOERS_BODY" "$SUDOERS_POWER"; then
+  echo "    sudoers already configured"
+else
+  printf '%s\n' "$SUDOERS_BODY" > "$SUDOERS_POWER"
+  chmod 440 "$SUDOERS_POWER"
+  if visudo -cf "$SUDOERS_POWER" >/dev/null 2>&1; then
+    echo "    wrote $SUDOERS_POWER"
+  else
+    rm -f "$SUDOERS_POWER"
+    echo "    WARNING: sudoers validation failed — cart shutdown button may not work" >&2
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Chromium: avoid gnome-keyring prompts (common with desktop autologin)
 # ---------------------------------------------------------------------------
 echo "==> Disabling Chromium OS keyring / keyring autostart prompts"

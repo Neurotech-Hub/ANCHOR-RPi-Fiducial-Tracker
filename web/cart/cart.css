@@ -1,7 +1,7 @@
 :root {
   --bar-h: 36px;
   /* Keep controls clear of TFT/Chromium right-edge clip without a visible gutter. */
-  --safe-right: 20px;
+  --safe-right: 28px;
   --bg: #0c0f14;
   --panel: #161b22;
   --border: #2b3240;
@@ -61,26 +61,42 @@ html, body {
 .stat.warn { color: var(--warn); }
 .stat.bad { color: var(--bad); }
 
-.cart-exit {
+.cart-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: var(--safe-right);
+}
+
+.cart-btn {
   appearance: none;
   width: 28px;
   height: 28px;
-  margin-right: var(--safe-right);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--muted);
-  font-size: 20px;
+  font-size: 16px;
   line-height: 1;
   cursor: pointer;
   flex: 0 0 auto;
 }
 
-.cart-exit:hover,
-.cart-exit:active {
+.cart-exit {
+  font-size: 20px;
+}
+
+.cart-btn:hover,
+.cart-btn:active {
   color: var(--text);
   border-color: var(--muted);
+}
+
+.cart-shutdown:hover,
+.cart-shutdown:active {
+  color: var(--bad);
+  border-color: var(--bad);
 }
 
 .cart-frame {

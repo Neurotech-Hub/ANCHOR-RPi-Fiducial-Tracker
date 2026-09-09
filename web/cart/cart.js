@@ -1,8 +1,9 @@
-/* Cart shell: patient view + status strip + exit to desktop. */
+/* Cart shell: patient view + status strip + exit / shutdown. */
 
 (function () {
   const elState = document.getElementById("statState");
   const btnExit = document.getElementById("btnExit");
+  const btnShutdown = document.getElementById("btnShutdown");
 
   function stateClass(state) {
     if (!state || state === "offline") return "bad";
@@ -39,7 +40,19 @@
     }, 400);
   }
 
+  async function shutDownPi() {
+    if (!confirm("Shut down this Raspberry Pi?")) return;
+    try {
+      await apiSend("/api/cart/shutdown", "POST");
+      document.body.innerHTML =
+        '<p style="margin:2rem;font:14px system-ui;color:#8b95a7">Shutting down…</p>';
+    } catch (e) {
+      alert(e && e.message ? e.message : "Shutdown failed");
+    }
+  }
+
   btnExit.addEventListener("click", exitToDesktop);
+  btnShutdown.addEventListener("click", shutDownPi);
   pollStatus();
   setInterval(pollStatus, 1000);
 })();

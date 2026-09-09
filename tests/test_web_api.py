@@ -51,6 +51,7 @@ def test_pages_served(client):
     assert 'id="viewFrame"' in cart
     assert 'src="/patient"' in cart
     assert 'id="btnExit"' in cart
+    assert 'id="btnShutdown"' in cart
     assert "data-view=" not in cart
 
 def test_overlay_options(client):
@@ -91,6 +92,24 @@ def test_cart_exit_localhost_only(client):
         assert r.json()["ok"] is True
     with TestClient(client.app, client=("192.168.1.50", 50000)) as remote:
         assert remote.post("/api/cart/exit").status_code == 403
+
+
+def test_cart_shutdown_localhost_only(client, monkeypatch):
+    calls = []
+
+    def fake_popen(cmd, **kwargs):
+        calls.append(cmd)
+        return None
+
+    monkeypatch.setattr("anchor.web.routes.subprocess.Popen", fake_popen)
+    with TestClient(client.app, client=("127.0.0.1", 50000)) as local:
+        r = local.post("/api/cart/shutdown")
+        assert r.status_code == 200
+        assert r.json()["ok"] is True
+    assert calls and calls[0][:2] == ["/usr/bin/sudo", "-n"]
+    assert "shutdown" in calls[0][2] or calls[0][2].endswith("poweroff")
+    with TestClient(client.app, client=("192.168.1.50", 50000)) as remote:
+        assert remote.post("/api/cart/shutdown").status_code == 403
 
 
 def test_status_and_config(client):

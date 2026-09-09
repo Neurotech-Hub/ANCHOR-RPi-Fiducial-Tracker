@@ -110,7 +110,7 @@ function viewportSize() {
  * Right keepout for TFT/Chromium clip (CSS px). Canvas stays full-bleed;
  * targeting UI is laid out in the remaining width so nothing sits in the crop.
  */
-const SAFE_RIGHT_PX = 20;
+const SAFE_RIGHT_PX = 28;
 
 function contentSize() {
   const { w, h } = viewportSize();
