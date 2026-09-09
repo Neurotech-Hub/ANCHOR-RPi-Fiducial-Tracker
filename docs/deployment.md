@@ -18,7 +18,8 @@ The install script:
 - installs the app with `pip install -e .`
 - sets hostname **`anchor`** so LAN clients can use `http://anchor.local:8000/...`
 - installs and enables `anchor.service` (starts the app on boot)
-- copies provider/patient shortcuts to `~/Desktop/`
+- copies cart/provider/patient kiosk shortcuts to `~/Desktop/` and enables
+  login autostart of the cart shell (`deploy/kiosk.sh cart` → `/cart`)
 - if a MATE polkit autostart agent is present (common with goodtft images),
   hides it under `~/.config/autostart/` once; only then suggests a reboot
 
@@ -27,13 +28,28 @@ Then:
 1. `.venv/bin/python scripts/camera_diagnostics.py` — confirm the camera is
    detected and the configured mode runs at the target FPS.
 2. Calibrate: see [calibration.md](calibration.md).
-3. Open `http://127.0.0.1:8000/provider` on the Pi, or
-   `http://anchor.local:8000/provider` from another device on the same LAN
-   (desktop shortcuts cover the local case).
+3. On the Pi display, use **ANCHOR Cart** (or wait for login autostart) for
+   the `/cart` shell. From another device on the LAN open
+   `http://anchor.local:8000/provider` (desktop shortcuts also open provider
+   or patient alone in kiosk).
 
 If no CSI camera is found at startup, `anchor.service` stays up in
 simulator-only mode (synthetic + fixtures). Check with
 `journalctl -u anchor -b` for `no camera detected; starting simulator-only`.
+
+## Local display (cart / kiosk)
+
+```bash
+deploy/kiosk.sh cart       # default: shell with Provider | Patient + status
+deploy/kiosk.sh provider   # provider only
+deploy/kiosk.sh patient    # patient only
+# optional on small TFTs:
+ANCHOR_KIOSK_SCALE=0.7 deploy/kiosk.sh cart
+```
+
+The script waits for `http://127.0.0.1:8000/api/status`, then launches Chromium
+`--kiosk`. Login autostart is installed as
+`~/.config/autostart/anchor-cart.desktop`.
 
 ## systemd service
 
@@ -45,12 +61,6 @@ sudo cp deploy/anchor.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now anchor
 journalctl -u anchor -f
-```
-
-## Kiosk mode (local HDMI)
-
-```bash
-deploy/kiosk.sh provider    # or: deploy/kiosk.sh patient
 ```
 
 ## Portability notes

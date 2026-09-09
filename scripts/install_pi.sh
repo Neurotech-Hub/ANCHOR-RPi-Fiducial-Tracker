@@ -146,30 +146,44 @@ fi
 # The live unit is always the generated file above.
 
 # ---------------------------------------------------------------------------
-# Desktop shortcuts (provider / patient)
+# Desktop shortcuts + login autostart (kiosk cart)
 # ---------------------------------------------------------------------------
-echo "==> Installing desktop shortcuts"
+echo "==> Installing desktop shortcuts and cart autostart"
 DESKTOP_DIR="$RUN_HOME/Desktop"
-sudo -u "$RUN_USER" mkdir -p "$DESKTOP_DIR"
-for desk in anchor-provider.desktop anchor-patient.desktop; do
-  src="$REPO_DIR/deploy/desktop/$desk"
-  dst="$DESKTOP_DIR/$desk"
+AUTOSTART_DIR="$RUN_HOME/.config/autostart"
+sudo -u "$RUN_USER" mkdir -p "$DESKTOP_DIR" "$AUTOSTART_DIR"
+
+install_desktop() {
+  local src="$1"
+  local dst="$2"
+  local tmp
   if [[ ! -f "$src" ]]; then
     echo "    missing template: $src" >&2
-    continue
+    return 1
   fi
-  if [[ -f "$dst" ]] && cmp -s "$src" "$dst"; then
-    echo "    $desk already up to date"
-  else
-    install -o "$RUN_USER" -g "$RUN_USER" -m 755 "$src" "$dst"
-    echo "    installed $desk"
+  tmp="$(mktemp)"
+  sed "s|@REPO@|${REPO_DIR}|g" "$src" > "$tmp"
+  if [[ -f "$dst" ]] && cmp -s "$tmp" "$dst"; then
+    echo "    $(basename "$dst") already up to date"
+    rm -f "$tmp"
+    return 0
   fi
-  # Mark trusted when gio is available (Pi OS / some DEs require this).
+  install -o "$RUN_USER" -g "$RUN_USER" -m 755 "$tmp" "$dst"
+  rm -f "$tmp"
+  echo "    installed $(basename "$dst")"
   if command -v gio >/dev/null 2>&1; then
     sudo -u "$RUN_USER" gio set "$dst" metadata::trusted true 2>/dev/null || true
   fi
-done
+}
 
+for desk in anchor-cart.desktop anchor-provider.desktop anchor-patient.desktop; do
+  install_desktop "$REPO_DIR/deploy/desktop/$desk" "$DESKTOP_DIR/$desk"
+done
+install_desktop \
+  "$REPO_DIR/deploy/desktop/anchor-cart-autostart.desktop" \
+  "$AUTOSTART_DIR/anchor-cart.desktop"
+
+chmod +x "$REPO_DIR/deploy/kiosk.sh"
 # ---------------------------------------------------------------------------
 # goodtft / MATE: hide polkit authentication agent (idempotent)
 # ---------------------------------------------------------------------------
@@ -195,9 +209,10 @@ fi
 echo
 echo "Install complete."
 echo "  App service:   systemctl status anchor"
-echo "  Local URLs:    http://127.0.0.1:8000/provider  |  /patient"
+echo "  Local URLs:    http://127.0.0.1:8000/cart  |  /provider  |  /patient"
 echo "  LAN / mDNS:    http://${HOSTNAME_TARGET}.local:8000/provider  |  /patient"
-echo "  Desktop:       $DESKTOP_DIR/anchor-{provider,patient}.desktop"
+echo "  Desktop:       $DESKTOP_DIR/anchor-{cart,provider,patient}.desktop"
+echo "  Autostart:     $AUTOSTART_DIR/anchor-cart.desktop (kiosk cart after login)"
 echo "  Camera check:  sudo -u $RUN_USER $REPO_DIR/.venv/bin/python $REPO_DIR/scripts/camera_diagnostics.py"
 if [[ "$REBOOT_HINT" -eq 1 ]]; then
   echo

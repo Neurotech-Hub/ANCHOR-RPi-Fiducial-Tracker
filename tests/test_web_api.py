@@ -39,13 +39,18 @@ def client(tmp_path):
 def test_pages_served(client):
     assert client.get("/provider").status_code == 200
     assert client.get("/patient").status_code == 200
+    assert client.get("/cart").status_code == 200
     assert "text/html" in client.get("/provider").headers["content-type"]
     assert client.get("/static/shared/common.js").status_code == 200
+    assert client.get("/static/cart/cart.js").status_code == 200
     html = client.get("/provider").text
     assert 'id="environmentSelect"' in html
     assert 'data-app-credit' in html
     assert 'data-app-credit' in client.get("/patient").text
-
+    cart = client.get("/cart").text
+    assert 'id="viewFrame"' in cart
+    assert 'data-view="provider"' in cart
+    assert 'data-view="patient"' in cart
 
 def test_overlay_options(client):
     r = client.get("/api/overlay")

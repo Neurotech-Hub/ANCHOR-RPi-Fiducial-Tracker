@@ -1,0 +1,129 @@
+:root {
+  --bar-h: 40px;
+  --bg: #0c0f14;
+  --panel: #161b22;
+  --border: #2b3240;
+  --text: #dce3ee;
+  --muted: #8b95a7;
+  --accent: #4da3ff;
+  --good: #3ecf6f;
+  --warn: #f0b429;
+  --bad: #ef5350;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.cart-bar {
+  height: var(--bar-h);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+
+.cart-brand {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+.cart-tabs {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.cart-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cart-tab:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.cart-tab.active {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--border);
+}
+
+.cart-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 9em;
+}
+
+.stat.muted { color: var(--muted); }
+
+.ws-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bad);
+  flex: 0 0 auto;
+}
+.ws-dot.ok { background: var(--good); }
+.ws-dot.warn { background: var(--warn); }
+
+.cart-frame {
+  display: block;
+  width: 100%;
+  height: calc(100% - var(--bar-h));
+  border: 0;
+  background: #000;
+}
+
+/* Narrow TFT: keep brand + tabs readable; compress status */
+@media (max-width: 520px) {
+  .cart-bar {
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto;
+    height: auto;
+    min-height: var(--bar-h);
+    padding: 4px 8px;
+    gap: 4px 8px;
+  }
+  .cart-status {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .cart-frame {
+    height: calc(100% - 64px);
+  }
+  .stat { max-width: 7em; }
+}

@@ -79,6 +79,11 @@ def create_app(
     def index():
         return FileResponse(WEB_ROOT / "provider" / "index.html")
 
+    @app.get("/cart")
+    def cart_page():
+        """Local display shell: provider/patient toggle + status strip."""
+        return FileResponse(WEB_ROOT / "cart" / "index.html")
+
     @app.get("/provider")
     def provider_page():
         return FileResponse(WEB_ROOT / "provider" / "index.html")

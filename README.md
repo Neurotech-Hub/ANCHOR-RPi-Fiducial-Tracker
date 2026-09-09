@@ -44,9 +44,12 @@ sudo scripts/install_pi.sh       # apt + venv + mDNS + boot service + desktop ic
 ```
 
 After install: `http://anchor.local:8000/provider` (LAN) or the Desktop
-shortcuts for provider/patient on the Pi display. Re-running the installer
-is safe (idempotent). If no CSI camera is detected, the app still starts in
-**simulator-only** mode (live synthetic + fixtures on the provider page).
+**ANCHOR Cart** shortcut / login autostart for the local TFT (`/cart` kiosk with
+Provider | Patient toggles). Re-running the installer is safe (idempotent). If
+no CSI camera is detected, the app still starts in **simulator-only** mode
+(live synthetic + fixtures on the provider page).
+
+On a small panel, optional Chromium scale: `ANCHOR_KIOSK_SCALE=0.7 deploy/kiosk.sh cart`.
 
 Camera calibration (required for metric tracking):
 
@@ -165,9 +168,9 @@ Update that file if the physical array changes; relative pose depends on it.
   apt-installed `python3-picamera2` and `python3-opencv` (see
   `scripts/install_pi.sh`). More detail: [docs/deployment.md](docs/deployment.md).
 - `scripts/install_pi.sh` also enables `anchor.service` on boot, sets
-  mDNS hostname `anchor` (`http://anchor.local:8000/...`), and installs
-  Desktop shortcuts for provider/patient. A Chromium kiosk launcher is in
-  `deploy/kiosk.sh` (uses `http://127.0.0.1:8000/...`, no Wi-Fi needed).
+  mDNS hostname `anchor` (`http://anchor.local:8000/...`), installs Desktop
+  kiosk shortcuts (cart / provider / patient), and login-autostarts the cart
+  shell via `deploy/kiosk.sh`.
 - All device-specific state lives in `var/`; cloning this repo plus running
   the install script is the entire deployment story for a new device.
 

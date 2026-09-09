@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ANCHOR Cart
+Comment=ANCHOR cart display (provider / patient toggle, kiosk)
+Exec=@REPO@/deploy/kiosk.sh cart
+Icon=web-browser
+Terminal=false
+Categories=Network;Medical;
+StartupNotify=true

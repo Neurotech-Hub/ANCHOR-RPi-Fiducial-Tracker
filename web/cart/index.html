@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ANCHOR — Cart</title>
+  <link rel="stylesheet" href="/static/cart/cart.css" />
+</head>
+<body>
+  <header class="cart-bar" id="cartBar">
+    <div class="cart-brand">ANCHOR</div>
+    <nav class="cart-tabs" role="tablist" aria-label="Display">
+      <button type="button" class="cart-tab active" data-view="provider" role="tab" aria-selected="true">Provider</button>
+      <button type="button" class="cart-tab" data-view="patient" role="tab" aria-selected="false">Patient</button>
+    </nav>
+    <div class="cart-status" id="cartStatus" aria-live="polite">
+      <span class="stat" id="statState" title="Tracking state">—</span>
+      <span class="stat muted" id="statMode" title="Mode">—</span>
+      <span class="stat muted" id="statCam" title="Camera source">—</span>
+      <span class="stat muted" id="statFps" title="FPS">—</span>
+      <span class="ws-dot" id="statApi" title="API"></span>
+    </div>
+  </header>
+  <iframe
+    id="viewFrame"
+    class="cart-frame"
+    title="ANCHOR view"
+    src="/provider"
+    allow="autoplay"
+  ></iframe>
+  <script src="/static/shared/common.js"></script>
+  <script src="/static/cart/cart.js"></script>
+</body>
+</html>
