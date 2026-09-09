@@ -64,10 +64,10 @@ function formatAppVersion(version) {
   return `v${short}`;
 }
 
-/** "v0.1 by the Neurotech Hub" — provider and patient share this string. */
+/** "v0.1 Neurotech Hub" — provider and patient share this string. */
 function neurotechCredit(version) {
   const v = formatAppVersion(version);
-  return v ? `${v} by the Neurotech Hub` : "by the Neurotech Hub";
+  return v ? `${v} Neurotech Hub` : "Neurotech Hub";
 }
 
 /** Fill every element with data-app-credit from /api/status.version. */
@@ -79,6 +79,6 @@ async function loadAppCredit() {
     const text = neurotechCredit(s.version);
     for (const n of nodes) n.textContent = text;
   } catch (_) {
-    for (const n of nodes) n.textContent = "by the Neurotech Hub";
+    for (const n of nodes) n.textContent = "Neurotech Hub";
   }
 }

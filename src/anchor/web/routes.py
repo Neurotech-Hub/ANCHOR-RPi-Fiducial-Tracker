@@ -4,6 +4,7 @@ classes; handlers only translate between HTTP and engine calls."""
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -86,6 +87,23 @@ def create_api_router(
     @router.get("/api/status")
     def get_status() -> dict:
         return manager.status()
+
+    @router.post("/api/cart/exit")
+    def cart_exit(request: Request) -> dict:
+        """Stop the local kiosk Chromium so the Pi desktop is usable again.
+
+        Restricted to loopback — LAN clients must not be able to kill the display.
+        """
+        host = request.client.host if request.client else ""
+        if host not in ("127.0.0.1", "::1"):
+            raise HTTPException(403, "cart exit is only allowed from the local display")
+        # Match deploy/kiosk.sh --user-data-dir=.../anchor-kiosk-cart
+        subprocess.Popen(
+            ["pkill", "-f", "anchor-kiosk-cart"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return {"ok": True}
 
     @router.get("/api/config")
     def get_config() -> dict:

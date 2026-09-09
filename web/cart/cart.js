@@ -1,72 +1,45 @@
-/* Cart shell: one live view + status strip. */
+/* Cart shell: patient view + status strip + exit to desktop. */
 
 (function () {
-  const frame = document.getElementById("viewFrame");
-  const tabs = document.querySelectorAll(".cart-tab");
   const elState = document.getElementById("statState");
-  const elMode = document.getElementById("statMode");
-  const elCam = document.getElementById("statCam");
-  const elFps = document.getElementById("statFps");
-  const elApi = document.getElementById("statApi");
+  const btnExit = document.getElementById("btnExit");
 
-  const VIEWS = {
-    provider: "/provider",
-    patient: "/patient",
-  };
-
-  function setView(view) {
-    if (!VIEWS[view]) return;
-    for (const tab of tabs) {
-      const on = tab.dataset.view === view;
-      tab.classList.toggle("active", on);
-      tab.setAttribute("aria-selected", on ? "true" : "false");
-    }
-    if (!frame.src.endsWith(VIEWS[view])) {
-      frame.src = VIEWS[view];
-    }
-    try {
-      history.replaceState(null, "", `#${view}`);
-    } catch (_) { /* ignore */ }
-  }
-
-  for (const tab of tabs) {
-    tab.addEventListener("click", () => setView(tab.dataset.view));
-  }
-
-  const hash = (location.hash || "").replace(/^#/, "");
-  if (hash === "patient" || hash === "provider") {
-    setView(hash);
-  }
-
-  function camLabel(camera) {
-    if (!camera || typeof camera !== "object") return "—";
-    const t = camera.type || "—";
-    if (t === "synthetic") return "sim";
-    if (t === "picamera2") return "cam";
-    if (t === "file") return camera.fixture_id || "file";
-    return String(t);
+  function stateClass(state) {
+    if (!state || state === "offline") return "bad";
+    if (state === "TRACKING_GOOD" || state === "READY") return "ok";
+    if (state.startsWith("TRACKING") || state === "BASELINING") return "warn";
+    return "";
   }
 
   async function pollStatus() {
     try {
       const s = await apiGet("/api/status");
-      elApi.classList.add("ok");
-      elApi.classList.remove("warn");
-      elState.textContent = s.state || "—";
-      elMode.textContent = s.mode || "—";
-      elCam.textContent = camLabel(s.camera);
-      elFps.textContent =
-        s.fps !== undefined && s.fps !== null ? `${Number(s.fps).toFixed(0)} FPS` : "—";
+      const state = s.state || "—";
+      elState.textContent = state;
+      elState.className = `stat ${stateClass(state)}`;
     } catch (_) {
-      elApi.classList.remove("ok");
-      elApi.classList.add("warn");
       elState.textContent = "offline";
-      elMode.textContent = "—";
-      elCam.textContent = "—";
-      elFps.textContent = "—";
+      elState.className = "stat bad";
     }
   }
 
+  async function exitToDesktop() {
+    // Prefer a clean close when Chromium was started as an --app window.
+    try {
+      window.close();
+    } catch (_) { /* ignore */ }
+    // Local-only API asks the Pi to stop the kiosk browser process.
+    try {
+      await apiSend("/api/cart/exit", "POST");
+    } catch (_) { /* ignore */ }
+    // Last resort: blank the shell so the operator knows the request ran.
+    setTimeout(() => {
+      document.body.innerHTML =
+        '<p style="margin:2rem;font:14px system-ui;color:#8b95a7">Closed. Use the ANCHOR desktop icon to relaunch.</p>';
+    }, 400);
+  }
+
+  btnExit.addEventListener("click", exitToDesktop);
   pollStatus();
   setInterval(pollStatus, 1000);
 })();

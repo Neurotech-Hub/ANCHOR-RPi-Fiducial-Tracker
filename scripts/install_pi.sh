@@ -146,9 +146,9 @@ fi
 # The live unit is always the generated file above.
 
 # ---------------------------------------------------------------------------
-# Desktop shortcuts + login autostart (kiosk cart)
+# Desktop shortcut + login autostart (patient cart kiosk)
 # ---------------------------------------------------------------------------
-echo "==> Installing desktop shortcuts and cart autostart"
+echo "==> Installing ANCHOR desktop shortcut and autostart"
 DESKTOP_DIR="$RUN_HOME/Desktop"
 AUTOSTART_DIR="$RUN_HOME/.config/autostart"
 sudo -u "$RUN_USER" mkdir -p "$DESKTOP_DIR" "$AUTOSTART_DIR"
@@ -176,12 +176,26 @@ install_desktop() {
   fi
 }
 
-for desk in anchor-cart.desktop anchor-provider.desktop anchor-patient.desktop; do
-  install_desktop "$REPO_DIR/deploy/desktop/$desk" "$DESKTOP_DIR/$desk"
+# Remove older multi-shortcut names from prior installs.
+for stale in \
+  anchor-cart.desktop \
+  anchor-provider.desktop \
+  anchor-patient.desktop
+do
+  if [[ -f "$DESKTOP_DIR/$stale" ]]; then
+    rm -f "$DESKTOP_DIR/$stale"
+    echo "    removed legacy $stale"
+  fi
 done
+if [[ -f "$AUTOSTART_DIR/anchor-cart.desktop" ]]; then
+  rm -f "$AUTOSTART_DIR/anchor-cart.desktop"
+  echo "    removed legacy autostart anchor-cart.desktop"
+fi
+
+install_desktop "$REPO_DIR/deploy/desktop/anchor.desktop" "$DESKTOP_DIR/anchor.desktop"
 install_desktop \
-  "$REPO_DIR/deploy/desktop/anchor-cart-autostart.desktop" \
-  "$AUTOSTART_DIR/anchor-cart.desktop"
+  "$REPO_DIR/deploy/desktop/anchor-autostart.desktop" \
+  "$AUTOSTART_DIR/anchor.desktop"
 
 chmod +x "$REPO_DIR/deploy/kiosk.sh"
 # ---------------------------------------------------------------------------
@@ -209,10 +223,10 @@ fi
 echo
 echo "Install complete."
 echo "  App service:   systemctl status anchor"
-echo "  Local URLs:    http://127.0.0.1:8000/cart  |  /provider  |  /patient"
+echo "  Local URLs:    http://127.0.0.1:8000/cart  (patient)  |  /provider"
 echo "  LAN / mDNS:    http://${HOSTNAME_TARGET}.local:8000/provider  |  /patient"
-echo "  Desktop:       $DESKTOP_DIR/anchor-{cart,provider,patient}.desktop"
-echo "  Autostart:     $AUTOSTART_DIR/anchor-cart.desktop (kiosk cart after login)"
+echo "  Desktop:       $DESKTOP_DIR/anchor.desktop (relaunch kiosk)"
+echo "  Autostart:     $AUTOSTART_DIR/anchor.desktop (kiosk after login)"
 echo "  Camera check:  sudo -u $RUN_USER $REPO_DIR/.venv/bin/python $REPO_DIR/scripts/camera_diagnostics.py"
 if [[ "$REBOOT_HINT" -eq 1 ]]; then
   echo

@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
-# Launch Chromium in kiosk mode on the local display (spec §28.4).
+# Launch Chromium in kiosk mode on the local display (patient cart shell).
 #
 # Usage:
-#   deploy/kiosk.sh              # cart shell (provider/patient toggles)
+#   deploy/kiosk.sh         # /cart (patient + status + exit)
 #   deploy/kiosk.sh cart
-#   deploy/kiosk.sh provider
-#   deploy/kiosk.sh patient
 
 set -euo pipefail
 
 ROLE="${1:-cart}"
 case "$ROLE" in
   cart) URL="http://127.0.0.1:8000/cart" ;;
-  provider|patient) URL="http://127.0.0.1:8000/${ROLE}" ;;
   *)
-    echo "usage: $0 [cart|provider|patient]" >&2
+    echo "usage: $0 [cart]" >&2
     exit 1
     ;;
 esac

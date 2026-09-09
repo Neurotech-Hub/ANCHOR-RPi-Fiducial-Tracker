@@ -18,8 +18,8 @@ The install script:
 - installs the app with `pip install -e .`
 - sets hostname **`anchor`** so LAN clients can use `http://anchor.local:8000/...`
 - installs and enables `anchor.service` (starts the app on boot)
-- copies cart/provider/patient kiosk shortcuts to `~/Desktop/` and enables
-  login autostart of the cart shell (`deploy/kiosk.sh cart` → `/cart`)
+- copies an **ANCHOR** desktop shortcut and login autostart that launch
+  `deploy/kiosk.sh cart` (patient shell with status + exit)
 - if a MATE polkit autostart agent is present (common with goodtft images),
   hides it under `~/.config/autostart/` once; only then suggests a reboot
 
@@ -28,10 +28,8 @@ Then:
 1. `.venv/bin/python scripts/camera_diagnostics.py` — confirm the camera is
    detected and the configured mode runs at the target FPS.
 2. Calibrate: see [calibration.md](calibration.md).
-3. On the Pi display, use **ANCHOR Cart** (or wait for login autostart) for
-   the `/cart` shell. From another device on the LAN open
-   `http://anchor.local:8000/provider` (desktop shortcuts also open provider
-   or patient alone in kiosk).
+3. On the Pi display, use the **ANCHOR** icon (or wait for login autostart).
+   From another device open `http://anchor.local:8000/provider`.
 
 If no CSI camera is found at startup, `anchor.service` stays up in
 simulator-only mode (synthetic + fixtures). Check with
@@ -40,16 +38,15 @@ simulator-only mode (synthetic + fixtures). Check with
 ## Local display (cart / kiosk)
 
 ```bash
-deploy/kiosk.sh cart       # default: shell with Provider | Patient + status
-deploy/kiosk.sh provider   # provider only
-deploy/kiosk.sh patient    # patient only
+deploy/kiosk.sh cart       # patient view + status + exit (×)
 # optional on small TFTs:
 ANCHOR_KIOSK_SCALE=0.7 deploy/kiosk.sh cart
 ```
 
 The script waits for `http://127.0.0.1:8000/api/status`, then launches Chromium
-`--kiosk`. Login autostart is installed as
-`~/.config/autostart/anchor-cart.desktop`.
+`--kiosk`. The cart bar **×** calls `POST /api/cart/exit` (localhost only) to
+stop Chromium so the desktop is usable again; relaunch with the ANCHOR icon.
+Login autostart: `~/.config/autostart/anchor.desktop`.
 
 ## systemd service
 

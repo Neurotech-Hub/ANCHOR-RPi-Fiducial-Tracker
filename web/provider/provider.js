@@ -132,7 +132,7 @@ function updateAcqStatus(p) {
   }
 }
 
-/* Explain why START TRACKING is unavailable (spec-facing readiness cues). */
+/* Explain why START is unavailable (spec-facing readiness cues). */
 function updateReadyHint(p) {
   const hint = el("readyHint");
   if (currentState === "READY" || TRACKING_ACTIVE.has(currentState)) {
@@ -214,8 +214,8 @@ async function action(path, label) {
 el("btnStart").onclick = () => action("/api/tracking/start", "start");
 el("btnStop").onclick = () => action("/api/tracking/stop", "stop");
 el("btnRezero").onclick = () => {
-  if (confirm("Re-zero the baseline for the active session?")) {
-    action("/api/tracking/rezero", "re-zero");
+  if (confirm("Zero the baseline for the active session?")) {
+    action("/api/tracking/rezero", "zero");
   }
 };
 el("btnReset").onclick = () => {

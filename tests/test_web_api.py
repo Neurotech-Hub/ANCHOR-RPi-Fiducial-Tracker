@@ -49,8 +49,9 @@ def test_pages_served(client):
     assert 'data-app-credit' in client.get("/patient").text
     cart = client.get("/cart").text
     assert 'id="viewFrame"' in cart
-    assert 'data-view="provider"' in cart
-    assert 'data-view="patient"' in cart
+    assert 'src="/patient"' in cart
+    assert 'id="btnExit"' in cart
+    assert "data-view=" not in cart
 
 def test_overlay_options(client):
     r = client.get("/api/overlay")
@@ -80,6 +81,16 @@ def test_overlay_options(client):
     assert r.json()["patient"]["trail"] is True
     assert r.json()["patient"]["ring_labels"] is True
     assert r.json()["patient"]["timeseries"] is True
+
+
+def test_cart_exit_localhost_only(client):
+    # Force peer addresses; default TestClient host is "testclient".
+    with TestClient(client.app, client=("127.0.0.1", 50000)) as local:
+        r = local.post("/api/cart/exit")
+        assert r.status_code == 200
+        assert r.json()["ok"] is True
+    with TestClient(client.app, client=("192.168.1.50", 50000)) as remote:
+        assert remote.post("/api/cart/exit").status_code == 403
 
 
 def test_status_and_config(client):

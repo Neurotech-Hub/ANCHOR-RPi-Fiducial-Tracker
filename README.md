@@ -43,10 +43,10 @@ sudo scripts/install_pi.sh       # apt + venv + mDNS + boot service + desktop ic
 .venv/bin/anchor --config config/default.yaml
 ```
 
-After install: `http://anchor.local:8000/provider` (LAN) or the Desktop
-**ANCHOR Cart** shortcut / login autostart for the local TFT (`/cart` kiosk with
-Provider | Patient toggles). Re-running the installer is safe (idempotent). If
-no CSI camera is detected, the app still starts in **simulator-only** mode
+After install: `http://anchor.local:8000/provider` (LAN). On the Pi TFT, login
+autostart (or the **ANCHOR** desktop icon) opens the patient cart shell
+(`/cart`: status bar + exit). Re-running the installer is safe (idempotent).
+If no CSI camera is detected, the app still starts in **simulator-only** mode
 (live synthetic + fixtures on the provider page).
 
 On a small panel, optional Chromium scale: `ANCHOR_KIOSK_SCALE=0.7 deploy/kiosk.sh cart`.
@@ -100,7 +100,7 @@ metadata:
 - Source of truth: `src/anchor/__init__.py` → `__version__`
 - Packaging reads the same attribute (`pyproject.toml`)
 - Exposed as `version` on `GET /api/status`
-- Footers render `vX.Y by the Neurotech Hub` (shared `web/shared/common.js`)
+- Footers render `vX.Y Neurotech Hub` (shared `web/shared/common.js`)
 
 Bump `__version__` when releasing; provider and patient stay in lockstep
 automatically.
@@ -168,9 +168,8 @@ Update that file if the physical array changes; relative pose depends on it.
   apt-installed `python3-picamera2` and `python3-opencv` (see
   `scripts/install_pi.sh`). More detail: [docs/deployment.md](docs/deployment.md).
 - `scripts/install_pi.sh` also enables `anchor.service` on boot, sets
-  mDNS hostname `anchor` (`http://anchor.local:8000/...`), installs Desktop
-  kiosk shortcuts (cart / provider / patient), and login-autostarts the cart
-  shell via `deploy/kiosk.sh`.
+  mDNS hostname `anchor` (`http://anchor.local:8000/...`), and installs the
+  **ANCHOR** desktop + login-autostart kiosk (`deploy/kiosk.sh` → `/cart`).
 - All device-specific state lives in `var/`; cloning this repo plus running
   the install script is the entire deployment story for a new device.
 

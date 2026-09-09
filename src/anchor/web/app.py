@@ -81,7 +81,7 @@ def create_app(
 
     @app.get("/cart")
     def cart_page():
-        """Local display shell: provider/patient toggle + status strip."""
+        """Local display shell: patient view + status + exit to desktop."""
         return FileResponse(WEB_ROOT / "cart" / "index.html")
 
     @app.get("/provider")

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=ANCHOR Cart
-Comment=Start ANCHOR cart shell in kiosk after login
+Name=ANCHOR
+Comment=Start ANCHOR patient display in kiosk after login
 Exec=@REPO@/deploy/kiosk.sh cart
 Icon=web-browser
 Terminal=false
