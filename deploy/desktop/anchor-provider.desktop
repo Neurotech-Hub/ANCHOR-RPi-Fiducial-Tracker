@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ANCHOR Provider
+Comment=Open the ANCHOR provider console
+Exec=xdg-open http://127.0.0.1:8000/provider
+Icon=web-browser
+Terminal=false
+Categories=Network;Medical;
+StartupNotify=true

@@ -1,6 +1,11 @@
-# systemd unit for the head motion tracker (spec §28.3).
+# systemd unit template for the head motion tracker (spec §28.3).
 #
-# Install (adjust paths/user if the repo lives elsewhere):
+# Prefer:  sudo scripts/install_pi.sh
+# That script generates /etc/systemd/system/headtrack.service with the correct
+# User / WorkingDirectory / ExecStart for this checkout, enables the unit, and
+# starts it. Re-running the installer is idempotent.
+#
+# Manual install (adjust paths/user if the repo lives elsewhere):
 #   sudo cp deploy/headtrack.service /etc/systemd/system/
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now headtrack

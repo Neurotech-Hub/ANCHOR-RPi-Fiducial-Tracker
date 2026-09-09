@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ANCHOR Patient
+Comment=Open the ANCHOR patient feedback display
+Exec=xdg-open http://127.0.0.1:8000/patient
+Icon=web-browser
+Terminal=false
+Categories=Network;Medical;
+StartupNotify=true

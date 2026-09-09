@@ -37,10 +37,15 @@ Then open <http://127.0.0.1:8000/provider> and <http://127.0.0.1:8000/patient>.
 ## Quick start (Raspberry Pi 5)
 
 ```bash
-sudo scripts/install_pi.sh       # apt packages + venv + app install
+sudo scripts/install_pi.sh       # apt + venv + mDNS + boot service + desktop icons
 .venv/bin/python scripts/camera_diagnostics.py   # verify camera modes
+# App starts via systemd (headtrack); or run manually:
 .venv/bin/headtrack --config config/default.yaml
 ```
+
+After install: `http://anchor.local:8000/provider` (LAN) or the Desktop
+shortcuts for provider/patient on the Pi display. Re-running the installer
+is safe (idempotent).
 
 Camera calibration (required for metric tracking):
 
@@ -158,8 +163,10 @@ Update that file if the physical array changes; relative pose depends on it.
 - The Pi venv is created with `--system-site-packages` so the app can use
   apt-installed `python3-picamera2` and `python3-opencv` (see
   `scripts/install_pi.sh`). More detail: [docs/deployment.md](docs/deployment.md).
-- A systemd unit and Chromium kiosk launcher are in `deploy/` (kiosk uses
-  `http://127.0.0.1:8000/...` and does not depend on Wi-Fi).
+- `scripts/install_pi.sh` also enables `headtrack.service` on boot, sets
+  mDNS hostname `anchor` (`http://anchor.local:8000/...`), and installs
+  Desktop shortcuts for provider/patient. A Chromium kiosk launcher is in
+  `deploy/kiosk.sh` (uses `http://127.0.0.1:8000/...`, no Wi-Fi needed).
 - All device-specific state lives in `var/`; cloning this repo plus running
   the install script is the entire deployment story for a new device.
 
@@ -173,14 +180,12 @@ Hospital LANs are often restricted. Preferred cart topology:
 4. Optional: plug router WAN into hospital/guest only when IT approves that
    one uplink — tracking never requires internet.
 
-No application changes are required for that setup. Reserve a DHCP lease or
-static IP for the Pi and bookmark `http://<pi-ip>:8000/provider` (and
-`/patient`).
-
-**Future (optional):** mDNS (`headtrack.local`) via Avahi on the Pi — a
-deploy/install concern, not an in-app feature. Pi-hosted Wi-Fi AP remains a
-spec fallback ([§33.13](docs/head_motion_tracker_v1_spec.md)) if a travel
-router is unavailable.
+No application changes are required for that setup. Prefer
+`http://anchor.local:8000/provider` (and `/patient`) after install; if mDNS
+is blocked on the upstream network, reserve a DHCP lease or static IP and
+bookmark `http://<pi-ip>:8000/...`. Pi-hosted Wi-Fi AP remains a spec
+fallback ([§33.13](docs/head_motion_tracker_v1_spec.md)) if a travel router
+is unavailable.
 
 ## Notes for future development
 

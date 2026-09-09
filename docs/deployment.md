@@ -8,24 +8,36 @@ cd ANCHOR
 sudo scripts/install_pi.sh
 ```
 
-The install script installs `python3-picamera2` / `python3-opencv` via apt
-and creates `.venv` with `--system-site-packages` so the app uses the
-Raspberry Pi OS camera stack (spec §28.2). All application Python
-dependencies install with `pip install -e .`.
+Safe to re-run: packages, venv, mDNS, systemd, desktop shortcuts, and the
+optional MATE/goodtft polkit workaround are applied idempotently.
+
+The install script:
+
+- installs `python3-picamera2` / `python3-opencv` / `avahi-daemon` via apt
+- creates `.venv` with `--system-site-packages` (Pi camera stack, spec §28.2)
+- installs the app with `pip install -e .`
+- sets hostname **`anchor`** so LAN clients can use `http://anchor.local:8000/...`
+- installs and enables `headtrack.service` (starts the app on boot)
+- copies provider/patient shortcuts to `~/Desktop/`
+- if a MATE polkit autostart agent is present (common with goodtft images),
+  hides it under `~/.config/autostart/` once; only then suggests a reboot
 
 Then:
 
 1. `.venv/bin/python scripts/camera_diagnostics.py` — confirm the camera is
    detected and the configured mode runs at the target FPS.
 2. Calibrate: see [calibration.md](calibration.md).
-3. Run: `.venv/bin/headtrack --config config/default.yaml` and open
-   `http://<pi-address>:8000/provider`.
+3. Open `http://127.0.0.1:8000/provider` on the Pi, or
+   `http://anchor.local:8000/provider` from another device on the same LAN
+   (desktop shortcuts cover the local case).
 
 ## systemd service
 
+Managed by `scripts/install_pi.sh`. Manual fallback (adjust paths/user):
+
 ```bash
 sudo cp deploy/headtrack.service /etc/systemd/system/
-# edit User/WorkingDirectory/ExecStart paths if the repo is not /home/pi/ANCHOR
+# edit User/WorkingDirectory/ExecStart if the repo is not /home/pi/ANCHOR
 sudo systemctl daemon-reload
 sudo systemctl enable --now headtrack
 journalctl -u headtrack -f
