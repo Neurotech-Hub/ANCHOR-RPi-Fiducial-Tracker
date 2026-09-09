@@ -47,7 +47,16 @@
       document.body.innerHTML =
         '<p style="margin:2rem;font:14px system-ui;color:#8b95a7">Shutting down…</p>';
     } catch (e) {
-      alert(e && e.message ? e.message : "Shutdown failed");
+      const msg = e && e.message ? String(e.message) : "Shutdown failed";
+      if (/not found/i.test(msg)) {
+        alert(
+          "Shutdown API not loaded. On the Pi run:\n" +
+            "  sudo systemctl restart anchor\n" +
+            "then try again."
+        );
+      } else {
+        alert(msg);
+      }
     }
   }
 

@@ -130,17 +130,11 @@ rm -f "$UNIT_TMP"
 systemctl daemon-reload
 systemctl enable anchor >/dev/null
 
-if systemctl is-active --quiet anchor; then
-  if [[ "$UNIT_CHANGED" -eq 1 ]]; then
-    systemctl restart anchor
-    echo "    restarted anchor (unit changed)"
-  else
-    echo "    anchor already running"
-  fi
-else
-  systemctl start anchor
-  echo "    started anchor"
-fi
+# Always restart so pulled Python/API changes (e.g. /api/cart/shutdown) load.
+# Skipping restart when only the unit file is unchanged left a stale process
+# serving new static UI against old routes (404 on new endpoints).
+systemctl restart anchor
+echo "    restarted anchor"
 
 # Keep deploy/anchor.service as a readable template with placeholder paths.
 # The live unit is always the generated file above.
