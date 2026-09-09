@@ -79,6 +79,6 @@ async function loadAppCredit() {
     const text = neurotechCredit(s.version);
     for (const n of nodes) n.textContent = text;
   } catch (_) {
-    for (const n of nodes) n.textContent = "Neurotech Hub";
+    for (const n of nodes) n.textContent = "v0.1 Neurotech Hub";
   }
 }

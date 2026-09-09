@@ -1,7 +1,7 @@
 :root {
   --bar-h: 36px;
-  /* Chromium kiosk on this TFT still clips ~15–20px on the right. */
-  --safe-right: 24px;
+  /* Keep controls clear of TFT/Chromium right-edge clip without a visible gutter. */
+  --safe-right: 20px;
   --bg: #0c0f14;
   --panel: #161b22;
   --border: #2b3240;
@@ -21,9 +21,7 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  /* Prefer % sizing — avoid 100vw/dvw scrollbar-gutter clip in Chromium kiosk. */
   width: 100%;
-  padding-right: var(--safe-right);
 }
 
 .cart-bar {
@@ -32,7 +30,7 @@ html, body {
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 8px;
-  padding: 0 6px 0 10px;
+  padding: 0 0 0 10px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
@@ -67,6 +65,7 @@ html, body {
   appearance: none;
   width: 28px;
   height: 28px;
+  margin-right: var(--safe-right);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 6px;

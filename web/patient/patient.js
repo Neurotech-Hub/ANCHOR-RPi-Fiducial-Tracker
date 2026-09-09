@@ -106,6 +106,17 @@ function viewportSize() {
   return { w: window.innerWidth, h: window.innerHeight };
 }
 
+/**
+ * Right keepout for TFT/Chromium clip (CSS px). Canvas stays full-bleed;
+ * targeting UI is laid out in the remaining width so nothing sits in the crop.
+ */
+const SAFE_RIGHT_PX = 20;
+
+function contentSize() {
+  const { w, h } = viewportSize();
+  return { fullW: w, h, w: Math.max(1, w - SAFE_RIGHT_PX) };
+}
+
 function resize() {
   const dpr = window.devicePixelRatio || 1;
   const { w, h } = viewportSize();
@@ -218,7 +229,7 @@ function pushTimeseriesSample(now, r) {
 function sizeTimeseriesCanvas() {
   if (!tsCanvas || !tsStrip) return null;
   const dpr = window.devicePixelRatio || 1;
-  const w = Math.max(1, Math.min(window.innerWidth - 24, 1920));
+  const w = Math.max(1, Math.min(window.innerWidth - 24 - SAFE_RIGHT_PX, 1920));
   const h = 68;
   const bw = Math.round(w * dpr);
   const bh = Math.round(h * dpr);
@@ -519,10 +530,10 @@ function drawTrail(cx, cy, scale, ui) {
 
 function draw() {
   requestAnimationFrame(draw);
-  const { w, h } = viewportSize();
+  const { w, h, fullW } = contentSize();
   const cx = w / 2;
   const cy = h / 2;
-  ctx.clearRect(0, 0, w, h);
+  ctx.clearRect(0, 0, fullW, h);
 
   const scale = screenScale(w, h);
   const { guide, boundary } = displayLimits();

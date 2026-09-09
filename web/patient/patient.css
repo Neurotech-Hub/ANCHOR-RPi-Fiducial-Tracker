@@ -19,7 +19,8 @@ html, body {
 .corner-meta {
   position: fixed;
   top: max(12px, env(safe-area-inset-top, 0px));
-  right: max(12px, env(safe-area-inset-right, 0px));
+  /* Pull left of the clipped Chromium/TFT edge; full-bleed bg unchanged. */
+  right: max(28px, calc(12px + env(safe-area-inset-right, 0px)));
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -53,7 +54,7 @@ html, body {
   right: 0;
   bottom: 0;
   height: calc(84px + env(safe-area-inset-bottom, 0px));
-  padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px));
+  padding: 8px max(28px, calc(12px + env(safe-area-inset-right, 0px))) max(8px, env(safe-area-inset-bottom, 0px)) 12px;
   box-sizing: border-box;
   background: #0c1018;
   border-top: 1px solid #232a35;
