@@ -29,7 +29,8 @@ html, body {
   grid-template-columns: auto 1fr auto;
   align-items: center;
   gap: 8px;
-  padding: 0 6px 0 10px;
+  /* Extra right inset: Chromium kiosk on this TFT still clips ~15–20px. */
+  padding: 0 24px 0 10px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
