@@ -20,6 +20,8 @@ The install script:
 - installs and enables `anchor.service` (starts the app on boot)
 - copies an **ANCHOR** desktop shortcut and login autostart that launch
   `deploy/kiosk.sh cart` (patient shell with status + exit)
+- points Chromium at `--password-store=basic` and hides gnome-keyring
+  autostart entries so autologin carts are not blocked by a keyring prompt
 - if a MATE polkit autostart agent is present (common with goodtft images),
   hides it under `~/.config/autostart/` once; only then suggests a reboot
 

@@ -5,9 +5,8 @@ html, body {
   overflow: hidden;
   background: #080b10;
   cursor: none;
-  /* Prefer dynamic viewport units so mobile browser chrome doesn't clip. */
-  height: 100dvh;
-  width: 100dvw;
+  /* Prefer % over vw/dvw — Chromium often reserves scrollbar gutter in
+     viewport units and clips ~15–20px on the right in kiosk. */
 }
 
 #canvas {

@@ -19,6 +19,8 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Prefer % sizing — avoid 100vw/dvw scrollbar-gutter clip in Chromium kiosk. */
+  width: 100%;
 }
 
 .cart-bar {

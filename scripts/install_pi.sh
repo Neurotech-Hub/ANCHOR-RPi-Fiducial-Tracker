@@ -198,27 +198,67 @@ install_desktop \
   "$AUTOSTART_DIR/anchor.desktop"
 
 chmod +x "$REPO_DIR/deploy/kiosk.sh"
+
+# ---------------------------------------------------------------------------
+# Chromium: avoid gnome-keyring prompts (common with desktop autologin)
+# ---------------------------------------------------------------------------
+echo "==> Disabling Chromium OS keyring / keyring autostart prompts"
+CHROMIUM_FLAGS="$RUN_HOME/.config/chromium-flags.conf"
+sudo -u "$RUN_USER" mkdir -p "$(dirname "$CHROMIUM_FLAGS")"
+FLAG_LINE="--password-store=basic"
+if [[ -f "$CHROMIUM_FLAGS" ]] && grep -qF -- "$FLAG_LINE" "$CHROMIUM_FLAGS"; then
+  echo "    chromium-flags.conf already has $FLAG_LINE"
+else
+  # Keep any existing flags; append ours once.
+  if [[ -f "$CHROMIUM_FLAGS" ]] && [[ -s "$CHROMIUM_FLAGS" ]]; then
+    printf '\n%s\n' "$FLAG_LINE" >> "$CHROMIUM_FLAGS"
+  else
+    printf '%s\n' "$FLAG_LINE" > "$CHROMIUM_FLAGS"
+  fi
+  chown "$RUN_USER:$RUN_USER" "$CHROMIUM_FLAGS"
+  echo "    wrote $FLAG_LINE to chromium-flags.conf"
+fi
+
+hide_xdg_autostart() {
+  # Copy an /etc/xdg/autostart entry into the user autostart dir with Hidden=true.
+  local src="$1"
+  local base dst
+  base="$(basename "$src")"
+  dst="$AUTOSTART_DIR/$base"
+  if [[ ! -f "$src" ]]; then
+    return 0
+  fi
+  if [[ -f "$dst" ]] && grep -qE '^Hidden=true[[:space:]]*$' "$dst"; then
+    echo "    $base already hidden"
+    return 0
+  fi
+  sudo -u "$RUN_USER" mkdir -p "$AUTOSTART_DIR"
+  if [[ ! -f "$dst" ]]; then
+    install -o "$RUN_USER" -g "$RUN_USER" -m 644 "$src" "$dst"
+  fi
+  if ! grep -qE '^Hidden=true[[:space:]]*$' "$dst"; then
+    printf '\nHidden=true\n' >> "$dst"
+    chown "$RUN_USER:$RUN_USER" "$dst"
+    REBOOT_HINT=1
+    echo "    hid autostart $base"
+  fi
+}
+
+shopt -s nullglob
+for keyring_desktop in /etc/xdg/autostart/gnome-keyring-*.desktop; do
+  hide_xdg_autostart "$keyring_desktop"
+done
+shopt -u nullglob
+
 # ---------------------------------------------------------------------------
 # goodtft / MATE: hide polkit authentication agent (idempotent)
 # ---------------------------------------------------------------------------
 echo "==> Checking MATE polkit autostart workaround"
 POLKIT_SRC="/etc/xdg/autostart/polkit-mate-authentication-agent-1.desktop"
-POLKIT_DST="$RUN_HOME/.config/autostart/polkit-mate-authentication-agent-1.desktop"
 if [[ ! -f "$POLKIT_SRC" ]]; then
   echo "    source not present — skipping (no MATE polkit agent)"
-elif [[ -f "$POLKIT_DST" ]] && grep -qE '^Hidden=true[[:space:]]*$' "$POLKIT_DST"; then
-  echo "    polkit agent already hidden — no reboot needed"
 else
-  sudo -u "$RUN_USER" mkdir -p "$(dirname "$POLKIT_DST")"
-  if [[ ! -f "$POLKIT_DST" ]]; then
-    install -o "$RUN_USER" -g "$RUN_USER" -m 644 "$POLKIT_SRC" "$POLKIT_DST"
-  fi
-  if ! grep -qE '^Hidden=true[[:space:]]*$' "$POLKIT_DST"; then
-    printf '\nHidden=true\n' >> "$POLKIT_DST"
-    chown "$RUN_USER:$RUN_USER" "$POLKIT_DST"
-    REBOOT_HINT=1
-    echo "    applied Hidden=true to polkit autostart entry"
-  fi
+  hide_xdg_autostart "$POLKIT_SRC"
 fi
 echo
 echo "Install complete."
@@ -230,6 +270,6 @@ echo "  Autostart:     $AUTOSTART_DIR/anchor.desktop (kiosk after login)"
 echo "  Camera check:  sudo -u $RUN_USER $REPO_DIR/.venv/bin/python $REPO_DIR/scripts/camera_diagnostics.py"
 if [[ "$REBOOT_HINT" -eq 1 ]]; then
   echo
-  echo "  Reboot recommended once so the MATE polkit autostart change takes effect:"
+  echo "  Reboot recommended once so desktop autostart changes take effect:"
   echo "    sudo reboot"
 fi
