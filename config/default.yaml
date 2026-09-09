@@ -1,4 +1,4 @@
-# Head Motion Tracker default configuration.
+# ANCHOR default configuration.
 # Values marked TUNE are engineering placeholders until hardware testing.
 
 # Tracking mode at startup: fiducial (camera + marker constellation) or

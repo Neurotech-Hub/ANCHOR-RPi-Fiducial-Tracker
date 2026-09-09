@@ -5,8 +5,8 @@ bound (plan: robust tracking + auto-detection)."""
 import numpy as np
 import pytest
 
-from headtrack.config import ConstellationConfig, PoseConfig
-from headtrack.vision.constellation import anchor_triples, search
+from anchor.config import ConstellationConfig, PoseConfig
+from anchor.vision.constellation import anchor_triples, search
 
 from synthetic import SyntheticScene, make_headgear
 

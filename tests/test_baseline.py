@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from headtrack.config import TrackingConfig
-from headtrack.geometry import RigidTransform, matrix_from_euler_deg, rotation_angle_deg
-from headtrack.tracking.baseline import BaselineAccumulator
+from anchor.config import TrackingConfig
+from anchor.geometry import RigidTransform, matrix_from_euler_deg, rotation_angle_deg
+from anchor.tracking.baseline import BaselineAccumulator
 
 CFG = TrackingConfig(baseline_frames=20, baseline_max_frames=90, baseline_stability_mm=1.0)
 

@@ -15,7 +15,7 @@ Defined by the headgear geometry file (`config/headgear/*.yaml`), units mm:
 ## Camera frame `C`
 
 OpenCV convention: `+X` right, `+Y` down, `+Z` out of the camera into the
-scene. The pose estimator (`headtrack.vision.pose.estimate_pose`) returns
+scene. The pose estimator (`anchor.vision.pose.estimate_pose`) returns
 `T_CH`, mapping headgear coordinates into the camera frame:
 `p_C = R @ p_H + t`.
 
@@ -34,7 +34,7 @@ axes (patient-right / superior / anterior), independent of camera placement.
 
 ## Euler angles
 
-`R_rel = Ry(yaw) @ Rx(pitch) @ Rz(roll)` (see `headtrack.geometry`):
+`R_rel = Ry(yaw) @ Rx(pitch) @ Rz(roll)` (see `anchor.geometry`):
 
 - `roll`: about `+Z_H` (anterior axis)
 - `pitch`: about `+X_H` (patient-right axis)

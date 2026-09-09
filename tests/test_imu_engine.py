@@ -5,8 +5,8 @@ import time
 
 import pytest
 
-from headtrack.config import AppConfig, ConfigStore
-from headtrack.imu.engine import IMUTrackingEngine
+from anchor.config import AppConfig, ConfigStore
+from anchor.imu.engine import IMUTrackingEngine
 
 from fake_imu import FakeIMUClient, make_batch
 

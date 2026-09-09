@@ -1,7 +1,7 @@
 """Unit tests for associated-marker size/area/circularity statistics."""
 
-from headtrack.models import BlobCandidate, MarkerObservation
-from headtrack.vision.marker_stats import compute_marker_stats
+from anchor.models import BlobCandidate, MarkerObservation
+from anchor.vision.marker_stats import compute_marker_stats
 
 
 def _cand(area: float, circ: float, diameter: float | None = None) -> BlobCandidate:

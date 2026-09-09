@@ -3,8 +3,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "headtrack"
-# Single source of truth: src/headtrack/__init__.py (__version__)
+name = "anchor"
+# Single source of truth: src/anchor/__init__.py (__version__)
 dynamic = ["version"]
 description = "Head motion fiducial tracking system (Raspberry Pi 5 + IR camera + retroreflective fiducials)"
 readme = "README.md"
@@ -27,10 +27,10 @@ cv = ["opencv-python>=4.8"]
 dev = ["opencv-python>=4.8", "pytest>=8.0", "httpx>=0.27"]
 
 [project.scripts]
-headtrack = "headtrack.main:main"
+anchor = "anchor.main:main"
 
 [tool.setuptools.dynamic]
-version = { attr = "headtrack.__version__" }
+version = { attr = "anchor.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -12,9 +12,9 @@ import random
 
 import numpy as np
 
-from headtrack.geometry import RigidTransform, matrix_from_euler_deg
-from headtrack.models import BlobCandidate, CameraCalibration, HeadgearModel
-from headtrack.vision.pose import project_points
+from anchor.geometry import RigidTransform, matrix_from_euler_deg
+from anchor.models import BlobCandidate, CameraCalibration, HeadgearModel
+from anchor.vision.pose import project_points
 
 # Asymmetric, non-coplanar 5-marker constellation (mm) — mirrors the spec's
 # example layout but is defined inline so tests do not depend on config files.

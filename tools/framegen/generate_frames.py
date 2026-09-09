@@ -3,7 +3,7 @@
 
 Produces seedable image sequences of the real 5-marker headband geometry
 moving on a smooth semi-random trajectory over a cluttered background.
-Does not import headtrack — only reads the headgear YAML and (optionally)
+Does not import anchor — only reads the headgear YAML and (optionally)
 a calibration JSON for defaults.
 
 Example:
@@ -95,7 +95,7 @@ class MarkerGeom:
 
 
 # ---------------------------------------------------------------------------
-# Geometry / transforms (local copies — no headtrack import)
+# Geometry / transforms (local copies — no anchor import)
 # ---------------------------------------------------------------------------
 
 
@@ -115,7 +115,7 @@ def _rot_z(a: float) -> np.ndarray:
 
 
 def matrix_from_euler_deg(roll: float, pitch: float, yaw: float) -> np.ndarray:
-    """R = Ry(yaw) @ Rx(pitch) @ Rz(roll) — same convention as headtrack.geometry."""
+    """R = Ry(yaw) @ Rx(pitch) @ Rz(roll) — same convention as anchor.geometry."""
     return (
         _rot_y(math.radians(yaw))
         @ _rot_x(math.radians(pitch))

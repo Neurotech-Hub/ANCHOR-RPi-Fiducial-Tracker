@@ -9,11 +9,11 @@ import time
 import numpy as np
 import pytest
 
-from headtrack.camera.capture import SyntheticSource
-from headtrack.config import AppConfig, ConfigStore
-from headtrack.models import CameraCalibration, TrackingState
-from headtrack.tracking.engine import TrackingEngine
-from headtrack.vision.pose import project_points
+from anchor.camera.capture import SyntheticSource
+from anchor.config import AppConfig, ConfigStore
+from anchor.models import CameraCalibration, TrackingState
+from anchor.tracking.engine import TrackingEngine
+from anchor.vision.pose import project_points
 
 from synthetic import make_headgear
 

@@ -14,10 +14,10 @@ test:
 	$(PY) -m pytest
 
 run:
-	$(PY) -m headtrack.main --config config/default.yaml
+	$(PY) -m anchor.main --config config/default.yaml
 
 run-synthetic:
-	HEADTRACK_CAMERA_SOURCE=synthetic $(PY) -m headtrack.main --config config/default.yaml
+	ANCHOR_CAMERA_SOURCE=synthetic $(PY) -m anchor.main --config config/default.yaml
 
 benchmark:
 	$(PY) scripts/benchmark_tracking.py

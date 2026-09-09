@@ -17,7 +17,7 @@ from .routes import create_api_router, create_stream_router
 from .video import MjpegStreamer, OverlayOptions, render_overlay, render_threshold
 from .websocket import TrackingBroadcaster
 
-# src/headtrack/web/app.py -> parents[3] is the repo root in the src layout.
+# src/anchor/web/app.py -> parents[3] is the repo root in the src layout.
 WEB_ROOT = Path(__file__).resolve().parents[3] / "web"
 if not WEB_ROOT.exists():  # non-editable install: fall back to CWD-relative
     WEB_ROOT = Path.cwd() / "web"
@@ -67,7 +67,7 @@ def create_app(
         await broadcaster.stop()
         manager.shutdown()
 
-    app = FastAPI(title="Head Motion Tracker", lifespan=lifespan)
+    app = FastAPI(title="ANCHOR", lifespan=lifespan)
     app.include_router(create_api_router(manager, config_store, env_store, overlay))
     app.include_router(create_stream_router(streamer, threshold_streamer))
 

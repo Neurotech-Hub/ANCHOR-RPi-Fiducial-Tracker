@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from headtrack.config import IMUConfig, IMUFusionConfig
-from headtrack.geometry import rot_x, rot_y
-from headtrack.imu.fusion import (
+from anchor.config import IMUConfig, IMUFusionConfig
+from anchor.geometry import rot_x, rot_y
+from anchor.imu.fusion import (
     GRAVITY_MS2,
     IMUBaselineAccumulator,
     OrientationFusion,

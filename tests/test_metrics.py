@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from headtrack.config import FeedbackConfig, MotionConfig
-from headtrack.geometry import RigidTransform, matrix_from_euler_deg
-from headtrack.vision.metrics import (
+from anchor.config import FeedbackConfig, MotionConfig
+from anchor.geometry import RigidTransform, matrix_from_euler_deg
+from anchor.vision.metrics import (
     effective_motion_mm,
     patient_feedback_mm,
     relative_pose_6dof,
@@ -87,8 +87,8 @@ def test_patient_feedback_deadband():
 def test_end_to_end_sign_convention_patient_right():
     """Full chain: patient moves right 1 mm -> recovered relative pose has
     +x_mm ~ 1.0 regardless of camera orientation (spec §30.1 Coordinate Signs)."""
-    from headtrack.config import PoseConfig
-    from headtrack.vision.pose import estimate_pose
+    from anchor.config import PoseConfig
+    from anchor.vision.pose import estimate_pose
 
     scene = SyntheticScene()
     baseline_truth = scene.pose()
@@ -107,8 +107,8 @@ def test_end_to_end_sign_convention_patient_right():
 
 
 def test_superior_translation_positive_y():
-    from headtrack.config import PoseConfig
-    from headtrack.vision.pose import estimate_pose
+    from anchor.config import PoseConfig
+    from anchor.vision.pose import estimate_pose
 
     scene = SyntheticScene()
     sol0 = estimate_pose(scene.project(scene.pose()), scene.headgear, scene.calibration, PoseConfig())

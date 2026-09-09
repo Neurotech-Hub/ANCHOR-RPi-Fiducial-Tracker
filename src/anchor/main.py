@@ -8,7 +8,7 @@ import logging
 import sys
 from pathlib import Path
 
-from .camera.capture import create_frame_source
+from .camera.capture import Picamera2Source, create_frame_source
 from .config import ConfigStore, load_config
 from .environments import EnvironmentStore, boot_values
 from .imu.engine import IMUTrackingEngine
@@ -16,7 +16,7 @@ from .models import CameraCalibration, HeadgearModel
 from .tracking.engine import TrackingEngine
 from .web.app import create_app
 
-log = logging.getLogger("headtrack")
+log = logging.getLogger("anchor")
 
 
 def load_calibration(config) -> CameraCalibration:
@@ -44,19 +44,38 @@ def load_calibration(config) -> CameraCalibration:
     return calibration
 
 
+def _open_picamera2(config) -> Picamera2Source:
+    cam = config.camera
+    return Picamera2Source(
+        cam.width, cam.height, cam.fps, cam.exposure_us, cam.analogue_gain
+    )
+
+
 def build_engine(config_path: str | Path | None) -> tuple[TrackingEngine, ConfigStore]:
     config = load_config(config_path)
     config_store = ConfigStore(config)
-    calibration = load_calibration(config)
     headgear = HeadgearModel.load(config.headgear.path)
     log.info("headgear '%s' with markers %s", headgear.name, headgear.marker_ids)
-    source = create_frame_source(config, calibration, headgear)
+
+    source = None
+    if config.camera.source == "picamera2":
+        try:
+            source = _open_picamera2(config)
+        except Exception as e:
+            # Keep the service up without a CSI camera: provider UI stays in
+            # simulator mode (live synthetic + fixtures only).
+            log.info("no camera detected; starting simulator-only (%s)", e)
+            config_store.set_camera_source("synthetic")
+
+    calibration = load_calibration(config_store.config)
+    if source is None:
+        source = create_frame_source(config_store.config, calibration, headgear)
     engine = TrackingEngine(source, calibration, headgear, config_store)
     return engine, config_store
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Head motion fiducial tracker")
+    parser = argparse.ArgumentParser(description="ANCHOR fiducial tracker")
     parser.add_argument("--config", default="config/default.yaml", help="path to YAML config")
     parser.add_argument("--host", default=None, help="override web.host")
     parser.add_argument("--port", type=int, default=None, help="override web.port")

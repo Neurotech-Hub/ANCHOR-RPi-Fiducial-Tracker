@@ -1,10 +1,10 @@
 """Association tests (spec §30.1): identity stability under slow motion,
 gating, reacquisition, and merged-blob ambiguity."""
 
-from headtrack.config import AssociationConfig
-from headtrack.models import MarkerTrack
-from headtrack.vision.association import associate
-from headtrack.vision.pose import project_points
+from anchor.config import AssociationConfig
+from anchor.models import MarkerTrack
+from anchor.vision.association import associate
+from anchor.vision.pose import project_points
 
 from synthetic import SyntheticScene
 

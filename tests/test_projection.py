@@ -3,8 +3,8 @@ expected 2-D points, verified against hand-computed pinhole values."""
 
 import numpy as np
 
-from headtrack.geometry import RigidTransform, matrix_from_euler_deg
-from headtrack.vision.pose import project_points
+from anchor.geometry import RigidTransform, matrix_from_euler_deg
+from anchor.vision.pose import project_points
 
 from synthetic import SyntheticScene, make_calibration
 
@@ -62,7 +62,7 @@ def test_translation_moves_projection_correct_direction():
 
 
 def test_euler_matrix_roundtrip():
-    from headtrack.geometry import euler_from_matrix_deg
+    from anchor.geometry import euler_from_matrix_deg
 
     for roll, pitch, yaw in [(0.5, -1.2, 2.0), (-3.0, 2.5, -1.5), (10.0, -8.0, 6.0)]:
         r_mat = matrix_from_euler_deg(roll, pitch, yaw)

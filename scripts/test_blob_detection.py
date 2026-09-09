@@ -18,8 +18,8 @@ import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from headtrack.config import load_config  # noqa: E402
-from headtrack.vision.detector import detect_blobs  # noqa: E402
+from anchor.config import load_config  # noqa: E402
+from anchor.vision.detector import detect_blobs  # noqa: E402
 
 
 def annotate(gray, candidates):
@@ -59,8 +59,8 @@ def main() -> int:
             cv2.imwrite(str(dest), annotate(gray, candidates))
             print(f"{path}: {len(candidates)} candidates -> {dest}")
     elif args.live:
-        from headtrack.camera.capture import create_frame_source  # noqa: PLC0415
-        from headtrack.models import CameraCalibration, HeadgearModel  # noqa: PLC0415
+        from anchor.camera.capture import create_frame_source  # noqa: PLC0415
+        from anchor.models import CameraCalibration, HeadgearModel  # noqa: PLC0415
 
         calibration = CameraCalibration.synthetic(config.camera.width, config.camera.height)
         headgear = HeadgearModel.load(config.headgear.path)

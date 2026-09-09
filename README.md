@@ -39,13 +39,14 @@ Then open <http://127.0.0.1:8000/provider> and <http://127.0.0.1:8000/patient>.
 ```bash
 sudo scripts/install_pi.sh       # apt + venv + mDNS + boot service + desktop icons
 .venv/bin/python scripts/camera_diagnostics.py   # verify camera modes
-# App starts via systemd (headtrack); or run manually:
-.venv/bin/headtrack --config config/default.yaml
+# App starts via systemd (anchor); or run manually:
+.venv/bin/anchor --config config/default.yaml
 ```
 
 After install: `http://anchor.local:8000/provider` (LAN) or the Desktop
 shortcuts for provider/patient on the Pi display. Re-running the installer
-is safe (idempotent).
+is safe (idempotent). If no CSI camera is detected, the app still starts in
+**simulator-only** mode (live synthetic + fixtures on the provider page).
 
 Camera calibration (required for metric tracking):
 
@@ -73,16 +74,16 @@ Camera / synthetic / fixtures
               /provider  /patient  /ws/tracking  /stream/*.mjpg  /api/*
 ```
 
-- **Frame sources** (`src/headtrack/camera/`): `picamera2`, `synthetic`, or
+- **Frame sources** (`src/anchor/camera/`): `picamera2`, `synthetic`, or
   `file` / fixture sets. Same engine on Pi and laptop.
-- **Vision** (`src/headtrack/vision/`): blob detector (with reject reasons for
+- **Vision** (`src/anchor/vision/`): blob detector (with reject reasons for
   tuning), constellation P3P search for zero-click marker lock, velocity-
   adaptive association, PnP with outlier rejection, One Euro filters, motion
   metrics.
-- **Tracking** (`src/headtrack/tracking/`): explicit state machine
+- **Tracking** (`src/anchor/tracking/`): explicit state machine
   (`SETUP` → `READY` → `BASELINING` → `TRACKING_*` / `LOST`). Global
   constellation re-search on loss; no manual marker assignment.
-- **Web** (`src/headtrack/web/` + `web/`): provider console (detector /
+- **Web** (`src/anchor/web/` + `web/`): provider console (detector /
   environments / wireframe overlay / charts) and patient canvas feedback.
 - **Config**: `config/default.yaml` plus runtime sections via
   `PUT /api/config`. Named environment presets live under
@@ -93,7 +94,7 @@ Camera / synthetic / fixtures
 One master app version for the package, provider UI, patient UI, and session
 metadata:
 
-- Source of truth: `src/headtrack/__init__.py` → `__version__`
+- Source of truth: `src/anchor/__init__.py` → `__version__`
 - Packaging reads the same attribute (`pyproject.toml`)
 - Exposed as `version` on `GET /api/status`
 - Footers render `vX.Y by the Neurotech Hub` (shared `web/shared/common.js`)
@@ -104,7 +105,7 @@ automatically.
 ## Repository layout
 
 ```
-src/headtrack/       application package
+src/anchor/       application package
   camera/            frame sources, fixtures, controls, diagnostics
   vision/            detector, constellation, association, PnP, filters, metrics
   tracking/          state machine, baseline, tracking engine
@@ -163,7 +164,7 @@ Update that file if the physical array changes; relative pose depends on it.
 - The Pi venv is created with `--system-site-packages` so the app can use
   apt-installed `python3-picamera2` and `python3-opencv` (see
   `scripts/install_pi.sh`). More detail: [docs/deployment.md](docs/deployment.md).
-- `scripts/install_pi.sh` also enables `headtrack.service` on boot, sets
+- `scripts/install_pi.sh` also enables `anchor.service` on boot, sets
   mDNS hostname `anchor` (`http://anchor.local:8000/...`), and installs
   Desktop shortcuts for provider/patient. A Chromium kiosk launcher is in
   `deploy/kiosk.sh` (uses `http://127.0.0.1:8000/...`, no Wi-Fi needed).

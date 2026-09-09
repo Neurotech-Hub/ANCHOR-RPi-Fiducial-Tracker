@@ -2,9 +2,9 @@
 
 import numpy as np
 
-from headtrack.config import FilterConfig, OneEuroParams
-from headtrack.models import Pose6DOF
-from headtrack.vision.filtering import OneEuroFilter, PoseFilterBank
+from anchor.config import FilterConfig, OneEuroParams
+from anchor.models import Pose6DOF
+from anchor.vision.filtering import OneEuroFilter, PoseFilterBank
 
 
 def test_constant_input_passes_through():

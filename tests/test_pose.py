@@ -6,9 +6,9 @@ import itertools
 import numpy as np
 import pytest
 
-from headtrack.config import PoseConfig
-from headtrack.geometry import rotation_angle_deg
-from headtrack.vision.pose import estimate_pose
+from anchor.config import PoseConfig
+from anchor.geometry import rotation_angle_deg
+from anchor.vision.pose import estimate_pose
 
 from synthetic import SyntheticScene
 

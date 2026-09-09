@@ -1,7 +1,7 @@
 """IMU tracking engine: Movesense BLE samples -> fused orientation -> the
 same TrackingResult / state-machine contract as the fiducial engine.
 
-Mirrors :class:`headtrack.tracking.engine.TrackingEngine`'s public surface
+Mirrors :class:`anchor.tracking.engine.TrackingEngine`'s public surface
 (start/shutdown/latest/status/start_tracking/stop_tracking/rezero/reset/
 prepare/config_changed) so the web layer can drive either engine through the
 mode manager. There is no camera, no markers, and no metric translation —

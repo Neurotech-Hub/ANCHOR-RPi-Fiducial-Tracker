@@ -5,15 +5,15 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from headtrack.camera.capture import SyntheticSource
-from headtrack.config import AppConfig, ConfigStore
-from headtrack.environments import EnvironmentStore, boot_values
-from headtrack.imu.engine import IMUTrackingEngine
-from headtrack.models import CameraCalibration
-from headtrack.modes import ModeManager
-from headtrack.tracking.engine import TrackingEngine
-from headtrack.web.app import create_app
-from headtrack.web.websocket import build_packet
+from anchor.camera.capture import SyntheticSource
+from anchor.config import AppConfig, ConfigStore
+from anchor.environments import EnvironmentStore, boot_values
+from anchor.imu.engine import IMUTrackingEngine
+from anchor.models import CameraCalibration
+from anchor.modes import ModeManager
+from anchor.tracking.engine import TrackingEngine
+from anchor.web.app import create_app
+from anchor.web.websocket import build_packet
 
 from fake_imu import FakeIMUClient, make_batch
 from synthetic import make_headgear

@@ -4,7 +4,7 @@ import struct
 
 import numpy as np
 
-from headtrack.imu.ble import (
+from anchor.imu.ble import (
     CMD_SUBSCRIBE,
     CMD_UNSUBSCRIBE,
     REF_IMU_SUB,

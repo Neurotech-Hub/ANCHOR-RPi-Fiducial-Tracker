@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from headtrack.imu.ble import IMUBatch
+from anchor.imu.ble import IMUBatch
 
 GRAVITY = 9.80665
 

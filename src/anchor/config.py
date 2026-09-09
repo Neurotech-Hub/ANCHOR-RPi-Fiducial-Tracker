@@ -226,7 +226,7 @@ class AppConfig(BaseModel):
 
 
 def load_config(path: str | Path | None = None) -> AppConfig:
-    """Load YAML config; environment variable HEADTRACK_CAMERA_SOURCE may
+    """Load YAML config; environment variable ANCHOR_CAMERA_SOURCE may
     override camera.source (used by `make run-synthetic` and tests)."""
     data: dict = {}
     if path is not None:
@@ -234,10 +234,10 @@ def load_config(path: str | Path | None = None) -> AppConfig:
             data = yaml.safe_load(f) or {}
     cfg = AppConfig(**data)
     cfg.source_path = str(path) if path else None
-    env_source = os.environ.get("HEADTRACK_CAMERA_SOURCE")
+    env_source = os.environ.get("ANCHOR_CAMERA_SOURCE")
     if env_source:
         cfg.camera.source = env_source  # type: ignore[assignment]
-    env_mode = os.environ.get("HEADTRACK_MODE")
+    env_mode = os.environ.get("ANCHOR_MODE")
     if env_mode:
         cfg.mode = env_mode  # type: ignore[assignment]
     return cfg

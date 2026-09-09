@@ -3,8 +3,8 @@ behavior."""
 
 import pytest
 
-from headtrack.models import TrackingState as S
-from headtrack.tracking.state_machine import (
+from anchor.models import TrackingState as S
+from anchor.tracking.state_machine import (
     ALLOWED_TRANSITIONS,
     InvalidTransition,
     TrackingStateMachine,

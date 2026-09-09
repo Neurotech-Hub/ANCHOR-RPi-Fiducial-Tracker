@@ -1,7 +1,7 @@
 # Frame generator (`tools/framegen`)
 
 Standalone synthetic grayscale sequence generator for ANCHOR marker
-identification and tracking tests. **Does not import `headtrack`** — it only
+identification and tracking tests. **Does not import `anchor`** — it only
 reads geometry / calibration data files.
 
 ## Quick start

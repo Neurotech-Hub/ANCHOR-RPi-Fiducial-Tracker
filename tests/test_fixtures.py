@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from headtrack.camera.capture import _pingpong_index
-from headtrack.camera.fixtures import list_fixtures, resolve_fixture
+from anchor.camera.capture import _pingpong_index
+from anchor.camera.fixtures import list_fixtures, resolve_fixture
 
 _HAS_SMOOTH = (Path("tests/fixtures/set_v1_smooth") / "frame_0000.png").is_file()
 

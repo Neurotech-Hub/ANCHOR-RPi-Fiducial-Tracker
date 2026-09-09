@@ -5,12 +5,12 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from headtrack.camera.capture import SyntheticSource
-from headtrack.config import AppConfig, ConfigStore
-from headtrack.environments import EnvironmentStore, boot_values
-from headtrack.models import CameraCalibration
-from headtrack.tracking.engine import TrackingEngine
-from headtrack.web.app import create_app
+from anchor.camera.capture import SyntheticSource
+from anchor.config import AppConfig, ConfigStore
+from anchor.environments import EnvironmentStore, boot_values
+from anchor.models import CameraCalibration
+from anchor.tracking.engine import TrackingEngine
+from anchor.web.app import create_app
 
 from synthetic import make_headgear
 

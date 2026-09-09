@@ -16,10 +16,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from headtrack.camera.capture import create_frame_source  # noqa: E402
-from headtrack.camera.diagnostics import measure_capture, picamera2_hardware_report  # noqa: E402
-from headtrack.config import load_config  # noqa: E402
-from headtrack.models import CameraCalibration, HeadgearModel  # noqa: E402
+from anchor.camera.capture import create_frame_source  # noqa: E402
+from anchor.camera.diagnostics import measure_capture, picamera2_hardware_report  # noqa: E402
+from anchor.config import load_config  # noqa: E402
+from anchor.models import CameraCalibration, HeadgearModel  # noqa: E402
 
 
 def main() -> int:

@@ -3,8 +3,8 @@
 import cv2
 import numpy as np
 
-from headtrack.config import DetectorConfig
-from headtrack.vision.detector import detect_blobs
+from anchor.config import DetectorConfig
+from anchor.vision.detector import detect_blobs
 
 CFG = DetectorConfig(threshold=200, min_area_px=25, max_area_px=2000, min_circularity=0.65)
 

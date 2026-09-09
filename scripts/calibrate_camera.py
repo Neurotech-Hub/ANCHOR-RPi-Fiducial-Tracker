@@ -32,8 +32,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from headtrack.config import load_config  # noqa: E402
-from headtrack.models import CameraCalibration  # noqa: E402
+from anchor.config import load_config  # noqa: E402
+from anchor.models import CameraCalibration  # noqa: E402
 
 
 def cmd_capture(args) -> int:
@@ -42,7 +42,7 @@ def cmd_capture(args) -> int:
     if cam.source != "picamera2":
         print("capture mode requires camera.source: picamera2 (run on the Pi)", file=sys.stderr)
         return 1
-    from headtrack.camera.capture import Picamera2Source  # noqa: PLC0415
+    from anchor.camera.capture import Picamera2Source  # noqa: PLC0415
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

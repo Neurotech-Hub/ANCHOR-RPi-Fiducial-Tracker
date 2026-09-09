@@ -16,12 +16,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from headtrack.camera.capture import SyntheticSource  # noqa: E402
-from headtrack.config import load_config  # noqa: E402
-from headtrack.models import CameraCalibration, HeadgearModel  # noqa: E402
-from headtrack.vision.association import associate  # noqa: E402
-from headtrack.vision.detector import detect_blobs  # noqa: E402
-from headtrack.vision.pose import estimate_pose, project_points  # noqa: E402
+from anchor.camera.capture import SyntheticSource  # noqa: E402
+from anchor.config import load_config  # noqa: E402
+from anchor.models import CameraCalibration, HeadgearModel  # noqa: E402
+from anchor.vision.association import associate  # noqa: E402
+from anchor.vision.detector import detect_blobs  # noqa: E402
+from anchor.vision.pose import estimate_pose, project_points  # noqa: E402
 
 
 def main() -> int:
@@ -61,7 +61,7 @@ def main() -> int:
             for m, (u, v) in zip(headgear.marker_ids, projected):
                 for c in candidates:
                     if abs(c.u - u) < 15 and abs(c.v - v) < 15:
-                        from headtrack.models import MarkerObservation  # noqa: PLC0415
+                        from anchor.models import MarkerObservation  # noqa: PLC0415
 
                         observations[m] = MarkerObservation(m, c.u, c.v, c)
         t2 = time.perf_counter()

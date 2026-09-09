@@ -17,7 +17,7 @@ The install script:
 - creates `.venv` with `--system-site-packages` (Pi camera stack, spec §28.2)
 - installs the app with `pip install -e .`
 - sets hostname **`anchor`** so LAN clients can use `http://anchor.local:8000/...`
-- installs and enables `headtrack.service` (starts the app on boot)
+- installs and enables `anchor.service` (starts the app on boot)
 - copies provider/patient shortcuts to `~/Desktop/`
 - if a MATE polkit autostart agent is present (common with goodtft images),
   hides it under `~/.config/autostart/` once; only then suggests a reboot
@@ -31,16 +31,20 @@ Then:
    `http://anchor.local:8000/provider` from another device on the same LAN
    (desktop shortcuts cover the local case).
 
+If no CSI camera is found at startup, `anchor.service` stays up in
+simulator-only mode (synthetic + fixtures). Check with
+`journalctl -u anchor -b` for `no camera detected; starting simulator-only`.
+
 ## systemd service
 
 Managed by `scripts/install_pi.sh`. Manual fallback (adjust paths/user):
 
 ```bash
-sudo cp deploy/headtrack.service /etc/systemd/system/
+sudo cp deploy/anchor.service /etc/systemd/system/
 # edit User/WorkingDirectory/ExecStart if the repo is not /home/pi/ANCHOR
 sudo systemctl daemon-reload
-sudo systemctl enable --now headtrack
-journalctl -u headtrack -f
+sudo systemctl enable --now anchor
+journalctl -u anchor -f
 ```
 
 ## Kiosk mode (local HDMI)
