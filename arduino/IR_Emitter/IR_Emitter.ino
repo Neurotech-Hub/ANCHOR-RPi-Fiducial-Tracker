@@ -1,79 +1,207 @@
 /*
- * IR_Emitter — ESP32-S3 four-channel IR LED modulator
+ * IR_Emitter — ATSAMD21G18 six-channel IR LED modulator
  *
- * Drives four independent modulation GPIOs via LEDC hardware PWM
- * (50% duty square waves). LED current must come from external drivers;
- * these pins only provide gate/base modulation.
+ * Board: Adafruit Feather M0 Adalogger (Arduino pin numbers below).
+ * Drives six MOSFET gates with independent 50% hardware PWM. Do not start
+ * Serial1, SPI, or Wire — those claim PA11, PA12, PB10, and PA22, and the
+ * Adalogger variant does not mark those pins as PWM, so analogWrite() cannot
+ * select these timer outputs.
  *
- * Target: Arduino-ESP32 3.x (ledcAttach / ledcWrite — not deprecated 2.x APIs).
+ * Channel 2 is PA11 / TCC1 WO1 (net D0/RX → R12 → Q6 → LED D8). PA10 is unused.
  */
 
-// --- PCB pin map: change these to match the emitter board ---
-const uint8_t emitterPins[4] = {
-    4,  // LED 1 (top)     — GPIO
-    5,  // LED 2 (right)   — GPIO
-    6,  // LED 3 (bottom)  — GPIO
-    7,  // LED 4 (left)    — GPIO
+constexpr uint32_t GCLK_HZ = 48000000UL;
+
+enum TimerKind : uint8_t { TIMER_TCC, TIMER_TC };
+
+struct Emitter {
+  const char *portName;
+  const char *timerName;
+  uint8_t port;     // 0 = PORTA, 1 = PORTB
+  uint8_t pin;      // pin within the port
+  uint8_t ccIndex;  // TCC compare channel (WO index). TC always uses CC0.
+  TimerKind kind;
+  Tcc *tcc;
+  Tc *tc;
+  uint32_t freqHz;
+  uint32_t top;     // PER (TCC) or CC1 (TC). Period = top + 1 GCLK ticks.
 };
 
-// Exact DFT bins at Fs=32 kHz, N=512 (bin spacing 62.5 Hz): 16, 24, 36, 52
-const uint32_t emitterFrequencies[4] = {
-    1000,
-    1500,
-    2250,
-    3250,
+static Emitter emitters[] = {
+    {"PA08", "TCC0/WO0", 0,  8, 0, TIMER_TCC, TCC0, nullptr, 1000, 0},
+    {"PA11", "TCC1/WO1", 0, 11, 1, TIMER_TCC, TCC1, nullptr, 1500, 0},
+    {"PA12", "TCC2/WO0", 0, 12, 0, TIMER_TCC, TCC2, nullptr, 2250, 0},
+    {"PA18", "TC3/WO0",  0, 18, 0, TIMER_TC,  nullptr, TC3, 3250, 0},
+    {"PA22", "TC4/WO0",  0, 22, 0, TIMER_TC,  nullptr, TC4, 2000, 0},
+    {"PB10", "TC5/WO0",  1, 10, 0, TIMER_TC,  nullptr, TC5, 4000, 0},
 };
 
-// One LEDC channel per emitter on separate timer slots (S3 has 4 timers).
-const int emitterChannels[4] = {0, 2, 4, 6};
+constexpr int kEmitterCount = sizeof(emitters) / sizeof(emitters[0]);
 
-constexpr uint8_t PWM_RESOLUTION_BITS = 8;
-constexpr uint32_t PWM_MAX_DUTY = (1u << PWM_RESOLUTION_BITS) - 1u;  // 255
-constexpr uint32_t PWM_DUTY_50 = PWM_MAX_DUTY / 2u;                  // ~50%
+constexpr uint8_t kLedD13 = LED_BUILTIN;  // PA17
+constexpr uint8_t kLedA1 = A1;            // PB08
 
-bool emittersRunning = false;
+static bool emittersRunning = false;
 
-void startEmitters() {
-  for (int i = 0; i < 4; i++) {
-    if (!ledcWrite(emitterPins[i], PWM_DUTY_50)) {
-      Serial.printf("WARN: ledcWrite failed for emitter %d (GPIO %u)\n",
-                    i + 1, emitterPins[i]);
+static void routeFunctionE(uint8_t port, uint8_t pin) {
+  PortGroup *group = &PORT->Group[port];
+  group->PINCFG[pin].bit.PMUXEN = 1;
+  if (pin & 1) {
+    group->PMUX[pin >> 1].bit.PMUXO = PORT_PMUX_PMUXO_E_Val;
+  } else {
+    group->PMUX[pin >> 1].bit.PMUXE = PORT_PMUX_PMUXE_E_Val;
+  }
+}
+
+static void enableTimerClocks() {
+  PM->APBCMASK.reg |= PM_APBCMASK_TCC0 | PM_APBCMASK_TCC1 | PM_APBCMASK_TCC2 |
+                      PM_APBCMASK_TC3 | PM_APBCMASK_TC4 | PM_APBCMASK_TC5;
+
+  const uint16_t ids[] = {
+      GCLK_CLKCTRL_ID_TCC0_TCC1,
+      GCLK_CLKCTRL_ID_TCC2_TC3,
+      GCLK_CLKCTRL_ID_TC4_TC5,
+  };
+  for (uint16_t id : ids) {
+    GCLK->CLKCTRL.reg = (uint16_t)(GCLK_CLKCTRL_CLKEN | GCLK_CLKCTRL_GEN_GCLK0 | id);
+    while (GCLK->STATUS.bit.SYNCBUSY) {
     }
   }
+}
+
+static void waitTccSync(Tcc *tcc, uint32_t mask) {
+  while (tcc->SYNCBUSY.reg & mask) {
+  }
+}
+
+static void waitTcSync(Tc *tc) {
+  while (tc->COUNT16.STATUS.bit.SYNCBUSY) {
+  }
+}
+
+static bool periodTicks(uint32_t freqHz, bool is16bit, uint32_t *topOut) {
+  if (freqHz == 0) {
+    return false;
+  }
+  const uint32_t ticks = (GCLK_HZ + freqHz / 2) / freqHz;
+  if (ticks < 2) {
+    return false;
+  }
+  if (is16bit && ticks > 65536UL) {
+    return false;
+  }
+  *topOut = ticks - 1;
+  return true;
+}
+
+static bool initTcc(Emitter &ch) {
+  Tcc *tcc = ch.tcc;
+  tcc->CTRLA.bit.SWRST = 1;
+  while (tcc->CTRLA.bit.SWRST || tcc->SYNCBUSY.bit.SWRST) {
+  }
+
+  tcc->WAVE.reg = TCC_WAVE_WAVEGEN_NPWM;
+  waitTccSync(tcc, TCC_SYNCBUSY_WAVE);
+
+  tcc->PER.reg = ch.top;
+  waitTccSync(tcc, TCC_SYNCBUSY_PER);
+  tcc->CC[0].reg = 0;
+  tcc->CC[1].reg = 0;
+  waitTccSync(tcc, TCC_SYNCBUSY_CC0 | TCC_SYNCBUSY_CC1);
+
+  tcc->CTRLA.reg = TCC_CTRLA_PRESCALER_DIV1 | TCC_CTRLA_ENABLE;
+  waitTccSync(tcc, TCC_SYNCBUSY_ENABLE);
+  return true;
+}
+
+static bool initTc(Emitter &ch) {
+  Tc *tc = ch.tc;
+  tc->COUNT16.CTRLA.reg = TC_CTRLA_SWRST;
+  while (tc->COUNT16.CTRLA.bit.SWRST) {
+  }
+
+  // NPWM: CC1 is TOP, CC0 is WO0 duty.
+  tc->COUNT16.CTRLA.reg =
+      TC_CTRLA_MODE_COUNT16 | TC_CTRLA_WAVEGEN_NPWM | TC_CTRLA_PRESCALER_DIV1;
+  tc->COUNT16.CC[1].reg = (uint16_t)ch.top;
+  tc->COUNT16.CC[0].reg = 0;
+  tc->COUNT16.CTRLA.bit.ENABLE = 1;
+  waitTcSync(tc);
+  return true;
+}
+
+static void setCompare(Emitter &ch, uint32_t compare) {
+  if (ch.kind == TIMER_TCC) {
+    // Timer is already running: write the buffer and unlock the update.
+    Tcc *tcc = ch.tcc;
+    tcc->CTRLBSET.bit.LUPD = 1;
+    waitTccSync(tcc, TCC_SYNCBUSY_CTRLB);
+    tcc->CCB[ch.ccIndex].reg = compare;
+    waitTccSync(tcc, ch.ccIndex == 0 ? TCC_SYNCBUSY_CC0 : TCC_SYNCBUSY_CC1);
+    tcc->CTRLBCLR.bit.LUPD = 1;
+    waitTccSync(tcc, TCC_SYNCBUSY_CTRLB);
+  } else {
+    ch.tc->COUNT16.CC[0].reg = (uint16_t)compare;
+    waitTcSync(ch.tc);
+  }
+}
+
+static void setUserLeds(bool on) {
+  digitalWrite(kLedD13, on ? HIGH : LOW);
+  digitalWrite(kLedA1, on ? HIGH : LOW);
+}
+
+static void startEmitters() {
+  for (int i = 0; i < kEmitterCount; i++) {
+    setCompare(emitters[i], emitters[i].top / 2);
+  }
+  setUserLeds(true);
   emittersRunning = true;
 }
 
-void stopEmitters() {
-  for (int i = 0; i < 4; i++) {
-    // Duty 0 holds the modulation line low (external driver OFF).
-    if (!ledcWrite(emitterPins[i], 0)) {
-      Serial.printf("WARN: ledcWrite(0) failed for emitter %d (GPIO %u)\n",
-                    i + 1, emitterPins[i]);
-    }
+static void stopEmitters() {
+  for (int i = 0; i < kEmitterCount; i++) {
+    setCompare(emitters[i], 0);
   }
+  setUserLeds(false);
   emittersRunning = false;
 }
 
-bool initEmitterPwm() {
+static bool initEmitterPwm() {
+  enableTimerClocks();
   bool ok = true;
-  for (int i = 0; i < 4; i++) {
-    // Explicit channel so each unique frequency gets its own LEDC timer.
-    if (!ledcAttachChannel(emitterPins[i], emitterFrequencies[i],
-                           PWM_RESOLUTION_BITS, emitterChannels[i])) {
-      Serial.printf("FAIL: ledcAttachChannel emitter %d GPIO %u @ %u Hz\n",
-                    i + 1, emitterPins[i], emitterFrequencies[i]);
+
+  for (int i = 0; i < kEmitterCount; i++) {
+    Emitter &ch = emitters[i];
+    const bool is16bit = !(ch.kind == TIMER_TCC && (ch.tcc == TCC0 || ch.tcc == TCC1));
+    Serial.print("Emitter ");
+    Serial.print(i + 1);
+    Serial.print(": ");
+    Serial.print(ch.portName);
+    Serial.print(" ");
+    Serial.print(ch.timerName);
+    Serial.print(" ");
+    Serial.print(ch.freqHz);
+    Serial.print(" Hz");
+
+    if (!periodTicks(ch.freqHz, is16bit, &ch.top)) {
+      Serial.println(" FAIL: period out of range");
       ok = false;
       continue;
     }
 
-    uint32_t actualHz = ledcReadFreq(emitterPins[i]);
-    Serial.printf("Emitter %d: GPIO %u, %u Hz",
-                  i + 1, emitterPins[i], emitterFrequencies[i]);
-    if (actualHz == 0) {
-      Serial.print(" (ledcReadFreq unavailable)");
-    } else if (actualHz != emitterFrequencies[i]) {
-      Serial.printf(" [actual %u Hz — check timer allocation]", actualHz);
-      ok = false;
+    if (ch.kind == TIMER_TCC) {
+      initTcc(ch);
+    } else {
+      initTc(ch);
+    }
+    routeFunctionE(ch.port, ch.pin);
+
+    const uint32_t actualHz = GCLK_HZ / (ch.top + 1);
+    if (actualHz != ch.freqHz) {
+      Serial.print(" [actual ");
+      Serial.print(actualHz);
+      Serial.print(" Hz]");
     }
     Serial.println();
   }
@@ -81,14 +209,23 @@ bool initEmitterPwm() {
 }
 
 void setup() {
+  pinMode(kLedD13, OUTPUT);
+  pinMode(kLedA1, OUTPUT);
+  setUserLeds(false);
+
   Serial.begin(115200);
+  const uint32_t t0 = millis();
+  while (!Serial && (millis() - t0) < 2000) {
+  }
   delay(200);
 
   Serial.println();
-  Serial.println(F("IR emitter controller"));
+  Serial.println(F("IR emitter controller (SAMD21)"));
 
   if (!initEmitterPwm()) {
     Serial.println(F("Emitter PWM initialization reported failures."));
+    setUserLeds(false);
+    return;
   }
 
   startEmitters();
@@ -96,6 +233,6 @@ void setup() {
 }
 
 void loop() {
-  // Waveforms run entirely in LEDC hardware — nothing to do here.
+  // Waveforms run in TCC/TC hardware.
   delay(1000);
 }
