@@ -1,5 +1,5 @@
 /*
- * IR_Emitter — ATSAMD21G18 six-channel IR LED modulator
+ * IR_Emitter_v1 — ATSAMD21G18 six-channel IR LED modulator (FDM)
  *
  * Board: Adafruit Feather M0 Adalogger (Arduino pin numbers below).
  * Drives six MOSFET gates with independent 50% hardware PWM. Do not start
@@ -8,6 +8,22 @@
  * select these timer outputs.
  *
  * Channel 2 is PA11 / TCC1 WO1 (net D0/RX → R12 → Q6 → LED D8). PA10 is unused.
+ *
+ * Board: ANCHOR_IR-ring_v1-0 (netlist). Gate → FET → IR diode:
+ *   LED1  PA08  /IR_LED_1  R1  → Q3 → D1
+ *   LED2  PA11  /D0/RX     R12 → Q6 → D8
+ *   LED3  PA12  /IR_LED_3  R4  → Q4 → D4
+ *   LED4  PA18  /D10       R15 → Q7 → D9
+ *   LED5  PA22  /IR_LED_5  R9  → Q5 → D7
+ *   LED6  PB10  /IR_LED_6  R18 → Q8 → D10
+ *
+ * Detector-facing geometry (50 mm radius): D10 north, then clockwise
+ * D1, D8, D4, D9, D7.
+ *
+ * Unused gate pins must be driven low as GPIO. Leaving them floating (or as
+ * open-drain I2C with board pull-ups, e.g. PA22/SDA) turns those LEDs full on.
+ *
+ * Pair with IR_Detector_v1 and ir_tracking_gui_v1.
  */
 
 constexpr uint32_t GCLK_HZ = 48000000UL;
@@ -27,21 +43,64 @@ struct Emitter {
   uint32_t top;     // PER (TCC) or CC1 (TC). Period = top + 1 GCLK ticks.
 };
 
+struct GatePin {
+  uint8_t port;
+  uint8_t pin;
+};
+
+// Every MOSFET gate on the ring, whether or not its emitter entry is enabled.
+static const GatePin kAllGatePins[] = {
+    {0, 8},   // PA08 → R1  → Q3 → D1
+    {0, 11},  // PA11 → R12 → Q6 → D8
+    {0, 12},  // PA12 → R4  → Q4 → D4
+    {0, 18},  // PA18 → R15 → Q7 → D9
+    {0, 22},  // PA22 → R9  → Q5 → D7  (Feather SDA — board pull-up)
+    {1, 10},  // PB10 → R18 → Q8 → D10
+};
+
+// Tones avoid harmonics, pairwise sum/diff, 2fi±fj, fi+fj+fk, and fi+fj−fk
+// landing on another channel (exact integer-Hz DFT bins at Fs/N = 62.5 Hz).
 static Emitter emitters[] = {
-    {"PA08", "TCC0/WO0", 0,  8, 0, TIMER_TCC, TCC0, nullptr, 1000, 0},
-    {"PA11", "TCC1/WO1", 0, 11, 1, TIMER_TCC, TCC1, nullptr, 1500, 0},
-    {"PA12", "TCC2/WO0", 0, 12, 0, TIMER_TCC, TCC2, nullptr, 2250, 0},
-    {"PA18", "TC3/WO0",  0, 18, 0, TIMER_TC,  nullptr, TC3, 3250, 0},
-    {"PA22", "TC4/WO0",  0, 22, 0, TIMER_TC,  nullptr, TC4, 2000, 0},
-    {"PB10", "TC5/WO0",  1, 10, 0, TIMER_TC,  nullptr, TC5, 4000, 0},
+    {"PA08", "TCC0/WO0", 0,  8, 0, TIMER_TCC, TCC0, nullptr, 1000, 0},  // D1
+    {"PA11", "TCC1/WO1", 0, 11, 1, TIMER_TCC, TCC1, nullptr, 1875, 0},  // D8
+    {"PA12", "TCC2/WO0", 0, 12, 0, TIMER_TCC, TCC2, nullptr, 2500, 0},  // D4
+    // {"PA18", "TC3/WO0",  0, 18, 0, TIMER_TC,  nullptr, TC3, 3625, 0},  // D9
+    // {"PA22", "TC4/WO0",  0, 22, 0, TIMER_TC,  nullptr, TC4, 4125, 0},  // D7
+    // {"PB10", "TC5/WO0",  1, 10, 0, TIMER_TC,  nullptr, TC5, 4875, 0},  // D10
 };
 
 constexpr int kEmitterCount = sizeof(emitters) / sizeof(emitters[0]);
+constexpr int kGatePinCount = sizeof(kAllGatePins) / sizeof(kAllGatePins[0]);
 
 constexpr uint8_t kLedD13 = LED_BUILTIN;  // PA17
 constexpr uint8_t kLedA1 = A1;            // PB08
 
 static bool emittersRunning = false;
+
+static void holdGateLow(uint8_t port, uint8_t pin) {
+  PortGroup *group = &PORT->Group[port];
+  group->PINCFG[pin].bit.PMUXEN = 0;
+  group->PINCFG[pin].bit.PULLEN = 0;
+  group->DIRSET.reg = (1ul << pin);
+  group->OUTCLR.reg = (1ul << pin);
+}
+
+// Drive every gate that is not an active PWM emitter hard low.
+static void parkInactiveGates() {
+  for (int g = 0; g < kGatePinCount; g++) {
+    const GatePin &gate = kAllGatePins[g];
+    bool active = false;
+    for (int i = 0; i < kEmitterCount; i++) {
+      if (emitters[i].port == gate.port && emitters[i].pin == gate.pin) {
+        active = true;
+        break;
+      }
+    }
+    if (!active) {
+      holdGateLow(gate.port, gate.pin);
+    }
+  }
+}
 
 static void routeFunctionE(uint8_t port, uint8_t pin) {
   PortGroup *group = &PORT->Group[port];
@@ -209,6 +268,10 @@ static bool initEmitterPwm() {
 }
 
 void setup() {
+  // Kill unused gates first — PA22/SDA has a board pull-up that otherwise
+  // holds that MOSFET on from reset until PWM claims the pin.
+  parkInactiveGates();
+
   pinMode(kLedD13, OUTPUT);
   pinMode(kLedA1, OUTPUT);
   setUserLeds(false);
@@ -220,7 +283,7 @@ void setup() {
   delay(200);
 
   Serial.println();
-  Serial.println(F("IR emitter controller (SAMD21)"));
+  Serial.println(F("IR emitter v1 (SAMD21, FDM)"));
 
   if (!initEmitterPwm()) {
     Serial.println(F("Emitter PWM initialization reported failures."));
@@ -228,6 +291,7 @@ void setup() {
     return;
   }
 
+  parkInactiveGates();  // re-assert after timer bring-up
   startEmitters();
   Serial.println(F("Emitters started (50% duty)."));
 }

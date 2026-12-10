@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>ANCHOR Utilities</title>
+<meta name="description" content="Browser-based tools for ANCHOR IR tracking sessions and related workflows.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="shared/css/utilities.css">
+<script>
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('anchor-theme'); } catch (e) {}
+    if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="ANCHOR Utilities home">
+      <svg class="brand-icon" aria-hidden="true"><use href="shared/icons.svg#anchor-icon"/></svg>
+      <span class="brand-text">ANCHOR</span>
+    </a>
+    <a class="site-chip" href="./"><b>Utilities</b><span>Browser tools</span></a>
+    <div class="topbar-right">
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="Toggle light/dark theme"></button>
+    </div>
+  </header>
+
+  <main class="view" id="view">
+    <section class="hero">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="shared/icons.svg#anchor-icon"/></svg>
+      <div class="eyebrow">Head motion · IR ring</div>
+      <h1>ANCHOR Utilities</h1>
+      <p>Tools for reviewing and preparing ANCHOR data. They run entirely in your browser: nothing is uploaded, and no account or install is needed.</p>
+    </section>
+
+    <div class="grid">
+      <a class="card tool-card" href="ir-session/">
+        <span class="tool-icon"><svg class="icon lg" aria-hidden="true"><use href="shared/icons.svg#i-ring"/></svg></span>
+        <h3>IR session</h3>
+        <p>Open a detector CSV stream (<code>millis,F1..F6</code>) to inspect LED amplitudes, ring geometry, and motion relative to a Zero baseline.</p>
+        <span class="open">Open <svg class="icon sm" aria-hidden="true"><use href="shared/icons.svg#i-arrow"/></svg></span>
+      </a>
+      <a class="card tool-card" href="ring-model/">
+        <span class="tool-icon"><svg class="icon lg" aria-hidden="true"><use href="shared/icons.svg#i-ring"/></svg></span>
+        <h3>Ring geometry model</h3>
+        <p>Model the six-LED ring and head-worn photodiode: beam geometry from several angles, per-LED signal and resolution vs distance, and the sweet-spot working distance.</p>
+        <span class="open">Open <svg class="icon sm" aria-hidden="true"><use href="shared/icons.svg#i-arrow"/></svg></span>
+      </a>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <a href="https://github.com/Neurotech-Hub/ANCHOR-RPi-Fiducial-Tracker">ANCHOR on GitHub</a> ·
+    <a href="https://github.com/Neurotech-Hub/ANCHOR-RPi-Fiducial-Tracker#readme">Documentation</a>
+  </footer>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script type="module">
+  import { initTheme } from './shared/js/ui-helpers.js';
+  initTheme();
+</script>
+</body>
+</html>

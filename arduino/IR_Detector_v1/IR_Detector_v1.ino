@@ -1,8 +1,12 @@
 /*
- * IR_Detector — ESP32-S3 OPT101 multi-frequency amplitude extractor
+ * IR_Detector_v1 — ESP32-S3 OPT101 multi-frequency (FDM) amplitude extractor
  *
  * Continuous ADC (DMA) at 32 kHz → 512-sample blocks → mean removal →
- * four Goertzel detectors on exact DFT bins → smooth → normalize → CSV.
+ * six Goertzel detectors on exact DFT bins → EMA → report filtered amplitudes.
+ * Channel order matches IR_Emitter_v1 emitters[]
+ * (1000/1875/2500/3625/4125/4875 Hz; harmonic/IM-avoiding set).
+ *
+ * Pair with IR_Emitter_v1 and ir_tracking_gui_v1.
  *
  * Target: Arduino-ESP32 3.x + ESP-IDF continuous ADC (esp_adc/adc_continuous.h).
  * Do not use analogRead() in the acquisition path.
@@ -13,7 +17,8 @@
 #include "esp_err.h"
 
 // --- PCB pin map: must be an ADC1-capable GPIO on ESP32-S3 ---
-const uint8_t detectorPin = 1;  // e.g. GPIO1 = ADC1_CH0 — change for PCB
+// Seeed XIAO ESP32-S3: D1/A1 = GPIO2 (D0/A0 = GPIO1).
+const uint8_t detectorPin = 2;
 
 // Set to 0 for a slower human-readable diagnostic dump instead of CSV.
 #define OUTPUT_CSV 1
@@ -21,22 +26,27 @@ const uint8_t detectorPin = 1;  // e.g. GPIO1 = ADC1_CH0 — change for PCB
 constexpr uint32_t SAMPLE_RATE = 32000;
 constexpr size_t BLOCK_SIZE = 512;
 constexpr float FILTER_ALPHA = 0.2f;
-constexpr float TOTAL_EPS = 1e-3f;  // reject normalization when total is tiny
+constexpr int NUM_CHANNELS = 6;
 
-constexpr float TARGET_FREQUENCIES[4] = {
-    1000.0f,
-    1500.0f,
-    2250.0f,
-    3250.0f,
+// Same order as IR_Emitter_v1 emitters[].
+constexpr float TARGET_FREQUENCIES[NUM_CHANNELS] = {
+    1000.0f,  // PA08
+    1875.0f,  // PA11
+    2500.0f,  // PA12
+    3625.0f,  // PA18
+    4125.0f,  // PA22
+    4875.0f,  // PB10
 };
 
-// Fs/N = 62.5 Hz → bins 16, 24, 36, 52 land exactly on the emitter tones.
-constexpr int TARGET_BINS[4] = {16, 24, 36, 52};
+// Fs/N = 62.5 Hz → bins land exactly on the emitter tones.
+constexpr int TARGET_BINS[NUM_CHANNELS] = {16, 30, 40, 58, 66, 78};
 
 constexpr int ADC_NEAR_ZERO = 16;       // counts (12-bit)
 constexpr int ADC_NEAR_FULL = 4095 - 16;
 constexpr uint32_t DIAG_INTERVAL_MS = 2000;
 constexpr uint32_t HUMAN_INTERVAL_MS = 500;
+// DSP runs every block (~62.5 Hz); throttle USB prints so Serial/DMA don't stall.
+constexpr uint32_t CSV_INTERVAL_MS = 50;  // 20 Hz
 
 // ESP32-S3 digital ADC result is 4 bytes (TYPE2 / SOC_ADC_DIGI_RESULT_BYTES).
 constexpr size_t BYTES_PER_CONV = SOC_ADC_DIGI_RESULT_BYTES;
@@ -51,12 +61,11 @@ static adc_channel_t adcChannel = ADC_CHANNEL_0;
 static uint8_t dmaRaw[FRAME_BYTES];
 static float sampleBlock[BLOCK_SIZE];
 
-static float goertzelCoeff[4];
+static float goertzelCoeff[NUM_CHANNELS];
 // Precomputed 2*cos(2π k / N); sin not needed for magnitude form used below.
 
-static float rawAmplitude[4];
-static float filteredAmplitude[4];
-static float normalized[4];
+static float rawAmplitude[NUM_CHANNELS];
+static float filteredAmplitude[NUM_CHANNELS];
 
 static volatile uint32_t dmaOverflowCount = 0;
 static uint32_t incompleteFrameCount = 0;
@@ -65,6 +74,7 @@ static uint32_t nearFullCount = 0;
 static uint32_t blocksProcessed = 0;
 static uint32_t lastDiagMs = 0;
 static uint32_t lastHumanMs = 0;
+static uint32_t lastCsvMs = 0;
 static bool csvHeaderPrinted = false;
 
 // ---------------------------------------------------------------------------
@@ -72,7 +82,7 @@ static bool csvHeaderPrinted = false;
 // ---------------------------------------------------------------------------
 
 static void precomputeGoertzelCoeffs() {
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < NUM_CHANNELS; i++) {
     // Exact-bin form: ω = 2π k / N
     const float w = 2.0f * (float)M_PI * (float)TARGET_BINS[i] / (float)BLOCK_SIZE;
     goertzelCoeff[i] = 2.0f * cosf(w);
@@ -223,72 +233,40 @@ static bool readBlock(uint16_t &minAdc, uint16_t &maxAdc, float &meanAdc) {
 // ---------------------------------------------------------------------------
 
 static void processBlock(uint16_t minAdc, uint16_t maxAdc, float meanAdc) {
+  (void)minAdc;
+  (void)maxAdc;
+
   for (size_t i = 0; i < BLOCK_SIZE; i++) {
     sampleBlock[i] -= meanAdc;
   }
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < NUM_CHANNELS; i++) {
     rawAmplitude[i] = goertzelMagnitude(sampleBlock, goertzelCoeff[i]);
     filteredAmplitude[i] +=
         FILTER_ALPHA * (rawAmplitude[i] - filteredAmplitude[i]);
   }
 
-  float total =
-      filteredAmplitude[0] + filteredAmplitude[1] + filteredAmplitude[2] +
-      filteredAmplitude[3];
-
-  if (total < TOTAL_EPS) {
-    for (int i = 0; i < 4; i++) {
-      normalized[i] = 0.0f;
-    }
-  } else {
-    for (int i = 0; i < 4; i++) {
-      normalized[i] = filteredAmplitude[i] / total;
-    }
-  }
-
-  // LED1=top, LED2=right, LED3=bottom, LED4=left
-  const float xSignal = normalized[1] - normalized[3];
-  const float ySignal = normalized[0] - normalized[2];
-  const uint16_t p2p = (uint16_t)(maxAdc - minAdc);
-
   const uint32_t now = millis();
 
 #if OUTPUT_CSV
   if (!csvHeaderPrinted) {
-    Serial.println(
-        F("millis,A1,A2,A3,A4,F1,F2,F3,F4,N1,N2,N3,N4,X,Y,total,"
-          "minADC,maxADC,meanADC,p2pADC"));
+    Serial.println(F("millis,F1,F2,F3,F4,F5,F6"));
     csvHeaderPrinted = true;
+    lastCsvMs = now;
+  } else if (now - lastCsvMs >= CSV_INTERVAL_MS) {
+    lastCsvMs = now;
+    Serial.printf("%lu,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n", (unsigned long)now,
+                  filteredAmplitude[0], filteredAmplitude[1],
+                  filteredAmplitude[2], filteredAmplitude[3],
+                  filteredAmplitude[4], filteredAmplitude[5]);
   }
-  Serial.printf(
-      "%lu,"
-      "%.3f,%.3f,%.3f,%.3f,"
-      "%.3f,%.3f,%.3f,%.3f,"
-      "%.4f,%.4f,%.4f,%.4f,"
-      "%.4f,%.4f,%.3f,"
-      "%u,%u,%.1f,%u\n",
-      (unsigned long)now,
-      rawAmplitude[0], rawAmplitude[1], rawAmplitude[2], rawAmplitude[3],
-      filteredAmplitude[0], filteredAmplitude[1], filteredAmplitude[2],
-      filteredAmplitude[3], normalized[0], normalized[1], normalized[2],
-      normalized[3], xSignal, ySignal, total, minAdc, maxAdc, meanAdc, p2p);
 #else
   if (now - lastHumanMs >= HUMAN_INTERVAL_MS) {
     lastHumanMs = now;
-    Serial.println(F("--- IR detector ---"));
-    Serial.printf("A  %.1f  %.1f  %.1f  %.1f\n", rawAmplitude[0],
-                  rawAmplitude[1], rawAmplitude[2], rawAmplitude[3]);
-    Serial.printf("F  %.1f  %.1f  %.1f  %.1f\n", filteredAmplitude[0],
-                  filteredAmplitude[1], filteredAmplitude[2],
-                  filteredAmplitude[3]);
-    Serial.printf("N  %.3f %.3f %.3f %.3f  sum=%.3f\n", normalized[0],
-                  normalized[1], normalized[2], normalized[3],
-                  normalized[0] + normalized[1] + normalized[2] +
-                      normalized[3]);
-    Serial.printf("X=%.3f Y=%.3f total=%.1f\n", xSignal, ySignal, total);
-    Serial.printf("ADC min=%u max=%u mean=%.1f p2p=%u\n", minAdc, maxAdc,
-                  meanAdc, p2p);
+    Serial.printf("F  %.1f  %.1f  %.1f  %.1f  %.1f  %.1f\n",
+                  filteredAmplitude[0], filteredAmplitude[1],
+                  filteredAmplitude[2], filteredAmplitude[3],
+                  filteredAmplitude[4], filteredAmplitude[5]);
   }
 #endif
 
@@ -313,13 +291,16 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println();
-  Serial.println(F("IR detector"));
-  Serial.printf("Targets: %.0f / %.0f / %.0f / %.0f Hz (bins %d/%d/%d/%d)\n",
-                TARGET_FREQUENCIES[0], TARGET_FREQUENCIES[1],
-                TARGET_FREQUENCIES[2], TARGET_FREQUENCIES[3], TARGET_BINS[0],
-                TARGET_BINS[1], TARGET_BINS[2], TARGET_BINS[3]);
+  Serial.println(F("IR detector v1 (FDM)"));
+  Serial.printf(
+      "Targets: %.0f / %.0f / %.0f / %.0f / %.0f / %.0f Hz "
+      "(bins %d/%d/%d/%d/%d/%d)\n",
+      TARGET_FREQUENCIES[0], TARGET_FREQUENCIES[1], TARGET_FREQUENCIES[2],
+      TARGET_FREQUENCIES[3], TARGET_FREQUENCIES[4], TARGET_FREQUENCIES[5],
+      TARGET_BINS[0], TARGET_BINS[1], TARGET_BINS[2], TARGET_BINS[3],
+      TARGET_BINS[4], TARGET_BINS[5]);
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < NUM_CHANNELS; i++) {
     filteredAmplitude[i] = 0.0f;
   }
 

@@ -2,11 +2,15 @@
 
 Research prototype that tracks small head movements using five retroreflective
 fiducial spheres on a rigid headband, imaged by an IR CSI camera on a
-Raspberry Pi 5. See [docs/head_motion_tracker_v1_spec.md](docs/head_motion_tracker_v1_spec.md)
-for the full system specification.
+Raspberry Pi 5.
 
 **This is a research prototype. It is not a validated clinical
 motion-monitoring device.**
+
+**Utilities (GitHub Pages):**
+[https://neurotech-hub.github.io/ANCHOR-RPi-Fiducial-Tracker/utilities/](https://neurotech-hub.github.io/ANCHOR-RPi-Fiducial-Tracker/utilities/)
+— browser tools for the IR ring (geometry / sweet-spot model, session CSV
+viewer). Source lives under [`docs/utilities/`](docs/utilities/).
 
 ## Overview
 
@@ -119,9 +123,31 @@ config/              default config, headgear geometry, calibration example
 scripts/             install, calibration, diagnostics, benchmarks
 deploy/              systemd unit, kiosk launcher
 tests/               unit tests + synthetic simulator
-docs/                specification and engineering docs
+docs/                GitHub Pages site; docs/utilities/ is the browser tools hub
 var/                 (gitignored) calibration, sessions, environments, fixtures, logs
 ```
+
+## Utilities (GitHub Pages)
+
+Live hub:
+[https://neurotech-hub.github.io/ANCHOR-RPi-Fiducial-Tracker/utilities/](https://neurotech-hub.github.io/ANCHOR-RPi-Fiducial-Tracker/utilities/)
+
+| Tool | What it does |
+| --- | --- |
+| [Ring geometry model](https://neurotech-hub.github.io/ANCHOR-RPi-Fiducial-Tracker/utilities/ring-model/) | Physical model of the six-LED IR ring + head-worn photodiode: beam views, amplitude and resolution vs distance, LED part comparison (VSMY2853G / TSHG6200), sweet-spot search |
+| [IR session](https://neurotech-hub.github.io/ANCHOR-RPi-Fiducial-Tracker/utilities/ir-session/) | Skeleton for opening a detector CSV (`millis,F1..F6`) in the browser |
+
+Source: [`docs/utilities/`](docs/utilities/). Site root (`docs/index.html`) redirects to `/utilities/`.
+
+Local preview (ES modules need a server, not `file://`):
+
+```bash
+python3 -m http.server 8000 --directory docs
+# http://127.0.0.1:8000/utilities/
+```
+
+Publish: GitHub **Settings → Pages** → Source: Deploy from a branch → Branch
+`main` / folder `/docs`.
 
 ## IMU mode (Movesense HR2)
 
@@ -166,7 +192,7 @@ Update that file if the physical array changes; relative pose depends on it.
 
 - The Pi venv is created with `--system-site-packages` so the app can use
   apt-installed `python3-picamera2` and `python3-opencv` (see
-  `scripts/install_pi.sh`). More detail: [docs/deployment.md](docs/deployment.md).
+  `scripts/install_pi.sh`).
 - `scripts/install_pi.sh` also enables `anchor.service` on boot, sets
   mDNS hostname `anchor` (`http://anchor.local:8000/...`), and installs the
   **ANCHOR** desktop + login-autostart kiosk (`deploy/kiosk.sh` → `/cart`).
@@ -186,9 +212,8 @@ Hospital LANs are often restricted. Preferred cart topology:
 No application changes are required for that setup. Prefer
 `http://anchor.local:8000/provider` (and `/patient`) after install; if mDNS
 is blocked on the upstream network, reserve a DHCP lease or static IP and
-bookmark `http://<pi-ip>:8000/...`. Pi-hosted Wi-Fi AP remains a spec
-fallback ([§33.13](docs/head_motion_tracker_v1_spec.md)) if a travel router
-is unavailable.
+bookmark `http://<pi-ip>:8000/...`. Pi-hosted Wi-Fi AP remains a possible
+fallback if a travel router is unavailable.
 
 ## Notes for future development
 

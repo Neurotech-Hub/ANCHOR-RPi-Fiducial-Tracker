@@ -13,29 +13,30 @@ from PySide6.QtCore import QMutex, QThread, Signal
 
 BAUD = 115200
 
-# millis,A1,A2,A3,A4,F1,F2,F3,F4,N1,N2,N3,N4,X,Y,total,minADC,maxADC,meanADC,p2pADC
-NUM_FIELDS = 20
-CSV_HEADER_PREFIX = "millis,A1,A2,A3,A4"
+# millis,F1,F2,F3,F4,F5,F6  (filtered Goertzel amplitudes)
+NUM_CHANNELS = 6
+NUM_FIELDS = 1 + NUM_CHANNELS
+CSV_HEADER_PREFIX = "millis,F1"
 
-EMITTER_NAMES = ("E1 1kHz", "E2 1.5kHz", "E3 2.25kHz", "E4 3.25kHz")
+# Matches IR_Emitter_v1 emitters[] / IR_Detector_v1 TARGET_FREQUENCIES order.
+EMITTER_NAMES = (
+    "E1 1kHz",
+    "E2 1.875kHz",
+    "E3 2.5kHz",
+    "E4 3.625kHz",
+    "E5 4.125kHz",
+    "E6 4.875kHz",
+)
 
 
 @dataclass(frozen=True)
 class Sample:
-    """One processed detector block; ``t_mono`` is host monotonic seconds."""
+    """One detector block; ``t_mono`` is host monotonic seconds."""
 
     t_mono: float
     device_ms: int
-    raw: Tuple[float, float, float, float]
-    filtered: Tuple[float, float, float, float]
-    normalized: Tuple[float, float, float, float]
-    x: float
-    y: float
+    filtered: Tuple[float, ...]
     total: float
-    min_adc: float
-    max_adc: float
-    mean_adc: float
-    p2p_adc: float
 
 
 def list_serial_ports() -> List[Tuple[str, str]]:
@@ -52,8 +53,6 @@ def parse_sample_line(line: str, t_mono: float) -> Optional[Sample]:
     line = line.strip()
     if not line or line.startswith("#") or line.startswith("millis"):
         return None
-    if line.startswith(CSV_HEADER_PREFIX):
-        return None
     parts = line.split(",")
     if len(parts) != NUM_FIELDS:
         return None
@@ -61,19 +60,13 @@ def parse_sample_line(line: str, t_mono: float) -> Optional[Sample]:
         vals = [float(p.strip()) for p in parts]
     except ValueError:
         return None
+
+    filtered = tuple(vals[1 : 1 + NUM_CHANNELS])
     return Sample(
         t_mono=t_mono,
         device_ms=int(vals[0]),
-        raw=(vals[1], vals[2], vals[3], vals[4]),
-        filtered=(vals[5], vals[6], vals[7], vals[8]),
-        normalized=(vals[9], vals[10], vals[11], vals[12]),
-        x=vals[13],
-        y=vals[14],
-        total=vals[15],
-        min_adc=vals[16],
-        max_adc=vals[17],
-        mean_adc=vals[18],
-        p2p_adc=vals[19],
+        filtered=filtered,
+        total=float(sum(filtered)),
     )
 
 
@@ -109,8 +102,13 @@ class SerialWorker(QThread):
             self._ser = serial.Serial(
                 self._port_name,
                 self._baud,
-                timeout=0.2,
+                timeout=0.05,
             )
+            try:
+                self._ser.set_buffer_size(rx_size=65536)
+            except Exception:
+                pass
+            self._ser.reset_input_buffer()
         except serial.SerialException as exc:
             self.error.emit(f"Open failed: {exc}")
             self.finished_clean.emit()
@@ -125,20 +123,26 @@ class SerialWorker(QThread):
 
     def _read_loop(self) -> None:
         while not self._should_stop():
+            latest: Optional[Sample] = None
             try:
-                raw = self._ser.readline()
+                while True:
+                    raw = self._ser.readline()
+                    if not raw:
+                        break
+                    try:
+                        line = raw.decode("utf-8", errors="replace")
+                    except Exception:
+                        continue
+                    sample = parse_sample_line(line, time.monotonic())
+                    if sample is not None:
+                        latest = sample
+                    if self._ser.in_waiting == 0:
+                        break
             except serial.SerialException as exc:
                 self.error.emit(f"Device disconnected: {exc}")
                 return
-            if not raw:
-                continue
-            try:
-                line = raw.decode("utf-8", errors="replace")
-            except Exception:
-                continue
-            sample = parse_sample_line(line, time.monotonic())
-            if sample is not None:
-                self.sample.emit(sample)
+            if latest is not None:
+                self.sample.emit(latest)
 
     def _close(self) -> None:
         if self._ser is not None:
